@@ -1,5 +1,5 @@
 -- 스크립트 파일들을 올려 둔 주소 (아이디/저장소 이름을 본인 것으로 바꾸세요)
-local BASE = "https://raw.githubusercontent.com/아이디/저장소/main/"
+local BASE = "https://raw.githubusercontent.com/rkddpfls0921-bot/multi/main/"
 
 local files = {
     "motion.lua",      -- 모션가속 + 모션고정
