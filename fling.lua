@@ -1,4 +1,4 @@
-Local Players = game:GetService("Players")
+local Players = game:GetService("Players")
 local rs = game:GetService("RunService")
 local p = Players.LocalPlayer
 while not p do task.wait() p = Players.LocalPlayer end
