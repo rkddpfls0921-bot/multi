@@ -1,0 +1,397 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local rs = game:GetService("RunService")
+local p = Players.LocalPlayer
+while not p do task.wait() p = Players.LocalPlayer end
+
+local env = (getgenv and getgenv()) or {}
+if env.MC_Follow_Cleanup then pcall(env.MC_Follow_Cleanup) end
+
+local parent = (gethui and gethui()) or p:WaitForChild("PlayerGui")
+local conns = {}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MultiControl_Follow"
+gui.ResetOnSpawn = false
+gui.Parent = parent
+
+local btn = Instance.new("TextButton", gui)
+btn.Size = UDim2.new(0, 140, 0, 40)
+btn.Position = UDim2.new(1, -160, 0, 270)
+btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Text = "플레이어추적 : OFF"
+btn.Font = Enum.Font.SourceSansBold
+btn.TextSize = 13
+
+---------------------------------------------------------------
+-- 선택 창 (드래그 이동 + 크롬 스타일 상단 탭)
+---------------------------------------------------------------
+local followWf = Instance.new("Frame", gui)
+followWf.Size = UDim2.new(0, 200, 0, 295)
+followWf.Position = UDim2.new(1, -370, 0, 270)
+followWf.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+followWf.BorderSizePixel = 0
+followWf.Visible = false
+
+-- 드래그용 제목 줄
+local titleBar = Instance.new("Frame", followWf)
+titleBar.Size = UDim2.new(1, 0, 0, 24)
+titleBar.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+titleBar.BorderSizePixel = 0
+titleBar.Active = true
+
+local wfTitle = Instance.new("TextLabel", titleBar)
+wfTitle.Size = UDim2.new(1, 0, 1, 0)
+wfTitle.BackgroundTransparency = 1
+wfTitle.Text = "≡ 플레이어추적 (드래그 이동)"
+wfTitle.TextColor3 = Color3.fromRGB(180, 180, 180)
+wfTitle.TextSize = 11
+wfTitle.Font = Enum.Font.SourceSansBold
+
+local dragging = false
+local dragInput, dragStart, startPos
+
+table.insert(conns, titleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragInput = input
+        dragStart = input.Position
+        startPos = followWf.Position
+        local c
+        c = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+                dragInput = nil
+                c:Disconnect()
+            end
+        end)
+    end
+end))
+
+table.insert(conns, UIS.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if input == dragInput
+        or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement) then
+        local delta = input.Position - dragStart
+        followWf.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end))
+
+-- 크롬 스타일 상단 탭
+local tabContainer = Instance.new("Frame", followWf)
+tabContainer.Size = UDim2.new(1, 0, 0, 30)
+tabContainer.Position = UDim2.new(0, 0, 0, 24)
+tabContainer.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+tabContainer.BorderSizePixel = 0
+
+local targetTabBtn = Instance.new("TextButton", tabContainer)
+targetTabBtn.Size = UDim2.new(0.5, 0, 1, 0)
+targetTabBtn.BorderSizePixel = 0
+targetTabBtn.Text = "🎯 대상"
+targetTabBtn.Font = Enum.Font.SourceSansBold
+targetTabBtn.TextSize = 12
+
+local distTabBtn = Instance.new("TextButton", tabContainer)
+distTabBtn.Size = UDim2.new(0.5, 0, 1, 0)
+distTabBtn.Position = UDim2.new(0.5, 0, 0, 0)
+distTabBtn.BorderSizePixel = 0
+distTabBtn.Text = "📏 거리"
+distTabBtn.Font = Enum.Font.SourceSansBold
+distTabBtn.TextSize = 12
+
+-- 탭 내용 영역
+local targetPage = Instance.new("Frame", followWf)
+targetPage.Size = UDim2.new(1, 0, 1, -54)
+targetPage.Position = UDim2.new(0, 0, 0, 54)
+targetPage.BackgroundTransparency = 1
+
+local distPage = Instance.new("Frame", followWf)
+distPage.Size = UDim2.new(1, 0, 1, -54)
+distPage.Position = UDim2.new(0, 0, 0, 54)
+distPage.BackgroundTransparency = 1
+distPage.Visible = false
+
+---------------------------------------------------------------
+-- [대상 탭] 검색창 + 목록
+---------------------------------------------------------------
+local searchBox = Instance.new("TextBox", targetPage)
+searchBox.Size = UDim2.new(1, -10, 0, 28)
+searchBox.Position = UDim2.new(0, 5, 0, 5)
+searchBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+searchBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+searchBox.PlaceholderText = "유저 검색 (이름 입력)..."
+searchBox.Text = ""
+searchBox.TextSize = 12
+searchBox.Font = Enum.Font.SourceSans
+searchBox.ClearTextOnFocus = false
+
+local scroll = Instance.new("ScrollingFrame", targetPage)
+scroll.Size = UDim2.new(1, -10, 1, -43)
+scroll.Position = UDim2.new(0, 5, 0, 38)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.ScrollBarThickness = 5
+
+local uiList = Instance.new("UIListLayout", scroll)
+uiList.SortOrder = Enum.SortOrder.LayoutOrder
+uiList.Padding = UDim.new(0, 4)
+
+table.insert(conns, uiList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    scroll.CanvasSize = UDim2.new(0, 0, 0, uiList.AbsoluteContentSize.Y + 10)
+end))
+
+local followOn = false
+local selectedTarget = nil
+local followDistance = 0.5
+
+local refreshFollowList
+refreshFollowList = function()
+    for _, child in ipairs(scroll:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+
+    local autoBtn = Instance.new("TextButton", scroll)
+    autoBtn.Size = UDim2.new(1, 0, 0, 32)
+    autoBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+    autoBtn.BorderSizePixel = 0
+    autoBtn.TextSize = 12
+    autoBtn.Font = Enum.Font.SourceSansBold
+    autoBtn.LayoutOrder = 0
+    if selectedTarget == nil then
+        autoBtn.Text = "✔ [자동] 가장 가까운 유저"
+        autoBtn.TextColor3 = Color3.fromRGB(0, 255, 0)
+    else
+        autoBtn.Text = "✖ [자동] 가장 가까운 유저"
+        autoBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
+    end
+    autoBtn.Activated:Connect(function()
+        selectedTarget = nil
+        refreshFollowList()
+    end)
+
+    local searchText = string.lower(searchBox.Text)
+    local index = 1
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other ~= p and other.Parent then
+            local playerName = other.Name
+            local displayName = other.DisplayName
+
+            if searchText == ""
+                or string.find(string.lower(playerName), searchText, 1, true)
+                or string.find(string.lower(displayName), searchText, 1, true) then
+
+                local pBtn = Instance.new("TextButton", scroll)
+                pBtn.Size = UDim2.new(1, 0, 0, 32)
+                pBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+                pBtn.BorderSizePixel = 0
+                pBtn.TextSize = 12
+                pBtn.Font = Enum.Font.SourceSans
+                pBtn.LayoutOrder = index
+
+                if selectedTarget == other then
+                    pBtn.Text = "✔ " .. playerName
+                    pBtn.TextColor3 = Color3.fromRGB(0, 255, 0)
+                else
+                    pBtn.Text = "👤 " .. playerName
+                    pBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                end
+
+                pBtn.Activated:Connect(function()
+                    selectedTarget = other
+                    refreshFollowList()
+                end)
+                index += 1
+            end
+        end
+    end
+end
+
+table.insert(conns, searchBox:GetPropertyChangedSignal("Text"):Connect(refreshFollowList))
+
+---------------------------------------------------------------
+-- [거리 탭] 0~4스터드 슬라이더
+---------------------------------------------------------------
+local DIST_MIN, DIST_MAX, DIST_STEP = 0, 4, 0.1
+
+local distTitle = Instance.new("TextLabel", distPage)
+distTitle.Size = UDim2.new(1, -10, 0, 20)
+distTitle.Position = UDim2.new(0, 5, 0, 10)
+distTitle.BackgroundTransparency = 1
+distTitle.Text = "대상 뒤 추적 거리"
+distTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+distTitle.TextSize = 12
+distTitle.Font = Enum.Font.SourceSansBold
+
+local distTrack = Instance.new("Frame", distPage)
+distTrack.Size = UDim2.new(1, -10, 0, 40)
+distTrack.Position = UDim2.new(0, 5, 0, 36)
+distTrack.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+distTrack.BorderSizePixel = 0
+distTrack.Active = true
+
+local distFill = Instance.new("Frame", distTrack)
+distFill.BackgroundColor3 = Color3.fromRGB(70, 130, 70)
+distFill.BorderSizePixel = 0
+
+local distLabel = Instance.new("TextLabel", distTrack)
+distLabel.Size = UDim2.new(1, 0, 1, 0)
+distLabel.BackgroundTransparency = 1
+distLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+distLabel.Font = Enum.Font.SourceSansBold
+distLabel.TextSize = 14
+
+local distHint = Instance.new("TextLabel", distPage)
+distHint.Size = UDim2.new(1, -10, 0, 34)
+distHint.Position = UDim2.new(0, 5, 0, 84)
+distHint.BackgroundTransparency = 1
+distHint.Text = "0 = 대상과 겹침\n4 = 대상 4스터드 뒤"
+distHint.TextColor3 = Color3.fromRGB(150, 150, 150)
+distHint.TextSize = 11
+distHint.Font = Enum.Font.SourceSans
+
+local function setDistance(v)
+    v = math.clamp(math.floor(v / DIST_STEP + 0.5) * DIST_STEP, DIST_MIN, DIST_MAX)
+    v = math.floor(v * 10 + 0.5) / 10
+    followDistance = v
+    distFill.Size = UDim2.new((v - DIST_MIN) / (DIST_MAX - DIST_MIN), 0, 1, 0)
+    distLabel.Text = string.format("%.1f 스터드", v)
+end
+
+local function distFromInput(input)
+    local rel = math.clamp((input.Position.X - distTrack.AbsolutePosition.X) / distTrack.AbsoluteSize.X, 0, 1)
+    setDistance(DIST_MIN + rel * (DIST_MAX - DIST_MIN))
+end
+
+local sliderInput
+table.insert(conns, distTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        sliderInput = input
+        distFromInput(input)
+        local c
+        c = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                sliderInput = nil
+                c:Disconnect()
+            end
+        end)
+    end
+end))
+
+table.insert(conns, UIS.InputChanged:Connect(function(input)
+    if not sliderInput then return end
+    if input == sliderInput
+        or (sliderInput.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement) then
+        distFromInput(input)
+    end
+end))
+
+setDistance(followDistance)
+
+---------------------------------------------------------------
+-- 탭 전환
+---------------------------------------------------------------
+local activeTab = "Target"
+
+local function setTab(name)
+    activeTab = name
+    local isTarget = (name == "Target")
+
+    targetTabBtn.BackgroundColor3 = isTarget and Color3.fromRGB(45, 45, 45) or Color3.fromRGB(22, 22, 22)
+    targetTabBtn.TextColor3 = isTarget and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(140, 140, 140)
+    distTabBtn.BackgroundColor3 = isTarget and Color3.fromRGB(22, 22, 22) or Color3.fromRGB(45, 45, 45)
+    distTabBtn.TextColor3 = isTarget and Color3.fromRGB(140, 140, 140) or Color3.fromRGB(255, 255, 255)
+
+    targetPage.Visible = isTarget
+    distPage.Visible = not isTarget
+    if isTarget then refreshFollowList() end
+end
+
+table.insert(conns, targetTabBtn.Activated:Connect(function() setTab("Target") end))
+table.insert(conns, distTabBtn.Activated:Connect(function() setTab("Dist") end))
+setTab("Target")
+
+---------------------------------------------------------------
+-- 켜기/끄기 및 플레이어 목록 갱신
+---------------------------------------------------------------
+table.insert(conns, btn.Activated:Connect(function()
+    followOn = not followOn
+    btn.Text = followOn and "플레이어추적 : ON" or "플레이어추적 : OFF"
+    btn.BackgroundColor3 = followOn and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(45, 45, 45)
+    followWf.Visible = followOn
+    if followOn then
+        searchBox.Text = ""
+        setTab(activeTab)
+    end
+end))
+
+table.insert(conns, Players.PlayerAdded:Connect(function()
+    if followOn and activeTab == "Target" then refreshFollowList() end
+end))
+
+table.insert(conns, Players.PlayerRemoving:Connect(function(leaving)
+    if leaving == selectedTarget then selectedTarget = nil end
+    task.delay(0.1, function()
+        if followOn and activeTab == "Target" then refreshFollowList() end
+    end)
+end))
+
+---------------------------------------------------------------
+-- 추적 동작
+---------------------------------------------------------------
+local function aliveHrp(plr)
+    local ch = plr and plr.Character
+    local tHrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    local tHum = ch and ch:FindFirstChildOfClass("Humanoid")
+    if tHrp and tHum and tHum.Health > 0 then return tHrp end
+    return nil
+end
+
+table.insert(conns, rs.RenderStepped:Connect(function(dt)
+    if not followOn then return end
+    local c = p.Character
+    local hrp = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return end
+
+    -- 선택한 대상이 살아있으면 그 대상, 아니면 가장 가까운 유저
+    local targetHrp = selectedTarget and aliveHrp(selectedTarget) or nil
+
+    if not targetHrp then
+        local shortest = math.huge
+        for _, other in ipairs(Players:GetPlayers()) do
+            if other ~= p then
+                local oHrp = aliveHrp(other)
+                if oHrp then
+                    local d = (hrp.Position - oHrp.Position).Magnitude
+                    if d < shortest then
+                        shortest = d
+                        targetHrp = oHrp
+                    end
+                end
+            end
+        end
+    end
+
+    if targetHrp then
+        local alpha = 1 - 0.8 ^ (dt * 60) -- 60FPS 기준 0.2와 동일
+        local targetCFrame = targetHrp.CFrame * CFrame.new(0, 0, followDistance)
+        hrp.CFrame = hrp.CFrame:Lerp(targetCFrame, alpha)
+        hrp.AssemblyLinearVelocity = Vector3.zero
+    end
+end))
+
+env.MC_Follow_Cleanup = function()
+    followOn = false
+    for _, c in ipairs(conns) do c:Disconnect() end
+    gui:Destroy()
+end

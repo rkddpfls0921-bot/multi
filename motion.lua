@@ -1,0 +1,232 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local rs = game:GetService("RunService")
+local p = Players.LocalPlayer
+while not p do task.wait() p = Players.LocalPlayer end
+
+local env = (getgenv and getgenv()) or {}
+if env.MC_Motion_Cleanup then pcall(env.MC_Motion_Cleanup) end
+
+local parent = (gethui and gethui()) or p:WaitForChild("PlayerGui")
+local conns = {}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MultiControl_Motion"
+gui.ResetOnSpawn = false
+gui.Parent = parent
+
+local function makeSlider(y, min, max, step, default, fmt, onChange)
+    local track = Instance.new("Frame", gui)
+    track.Size = UDim2.new(0, 110, 0, 40)
+    track.Position = UDim2.new(1, -280, 0, y)
+    track.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    track.BorderSizePixel = 0
+    track.Active = true
+
+    local fill = Instance.new("Frame", track)
+    fill.BackgroundColor3 = Color3.fromRGB(70, 130, 70)
+    fill.BorderSizePixel = 0
+
+    local label = Instance.new("TextLabel", track)
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.Font = Enum.Font.SourceSansBold
+    label.TextSize = 14
+
+    local function set(v)
+        v = min + math.floor((v - min) / step + 0.5) * step
+        v = math.clamp(math.floor(v * 1000 + 0.5) / 1000, min, max)
+        fill.Size = UDim2.new((v - min) / (max - min), 0, 1, 0)
+        label.Text = string.format(fmt, v)
+        onChange(v)
+    end
+
+    local function fromInput(input)
+        local rel = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        set(min + rel * (max - min))
+    end
+
+    local dragInput
+    table.insert(conns, track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+            or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragInput = input
+            fromInput(input)
+            local c
+            c = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragInput = nil
+                    c:Disconnect()
+                end
+            end)
+        end
+    end))
+    table.insert(conns, UIS.InputChanged:Connect(function(input)
+        if not dragInput then return end
+        if input == dragInput
+            or (dragInput.UserInputType == Enum.UserInputType.MouseButton1
+                and input.UserInputType == Enum.UserInputType.MouseMovement) then
+            fromInput(input)
+        end
+    end))
+
+    set(default)
+end
+
+-- 모션가속 버튼 + 슬라이더
+local btn = Instance.new("TextButton", gui)
+btn.Size = UDim2.new(0, 140, 0, 40)
+btn.Position = UDim2.new(1, -160, 0, 20)
+btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Text = "모션가속 : OFF"
+btn.Font = Enum.Font.SourceSansBold
+btn.TextSize = 13
+
+local MULT = 2
+makeSlider(20, 0.1, 3, 0.1, MULT, "%.1f배", function(v) MULT = v end)
+
+-- 모션고정 버튼 (슬라이더 왼쪽)
+local holdBtn = Instance.new("TextButton", gui)
+holdBtn.Size = UDim2.new(0, 70, 0, 40)
+holdBtn.Position = UDim2.new(1, -360, 0, 20)
+holdBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+holdBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+holdBtn.Text = "고정 : OFF"
+holdBtn.Font = Enum.Font.SourceSansBold
+holdBtn.TextSize = 12
+
+local function getAnimator()
+    local c = p.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    return h and h:FindFirstChildOfClass("Animator")
+end
+
+---------------------------------------------------------------
+-- 모션가속
+---------------------------------------------------------------
+local motionOn = false
+local touched = setmetatable({}, {__mode = "k"}) -- track -> {orig, set}
+local EPS = 0.001
+
+local function restoreSpeed()
+    for t, st in pairs(touched) do
+        pcall(function() t:AdjustSpeed(st.orig) end)
+    end
+    table.clear(touched)
+end
+
+table.insert(conns, btn.Activated:Connect(function()
+    motionOn = not motionOn
+    btn.Text = motionOn and "모션가속 : ON" or "모션가속 : OFF"
+    btn.BackgroundColor3 = motionOn and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(45, 45, 45)
+    if not motionOn then restoreSpeed() end
+end))
+
+table.insert(conns, rs.RenderStepped:Connect(function()
+    if not motionOn then return end
+    local anim = getAnimator()
+    if not anim then return end
+    for _, t in ipairs(anim:GetPlayingAnimationTracks()) do
+        local cur = t.Speed
+        if cur > 0 then
+            local st = touched[t]
+            if not st then
+                st = {orig = cur, set = cur}
+                touched[t] = st
+            elseif math.abs(cur - st.set) > EPS then
+                st.orig = cur
+            end
+            local v = st.orig * MULT
+            if math.abs(cur - v) > EPS then t:AdjustSpeed(v) end
+            st.set = v
+        end
+    end
+end))
+
+---------------------------------------------------------------
+-- 모션고정: 켜는 순간 재생 중인 모션을 이동/점프 중에도 유지
+---------------------------------------------------------------
+local holdOn = false
+local held = {}        -- {track, weight, prio, time, replayed}
+local holdAnimator
+
+local function setHoldUI(on)
+    holdBtn.Text = on and "고정 : ON" or "고정 : OFF"
+    holdBtn.BackgroundColor3 = on and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(45, 45, 45)
+end
+
+local function stopHold()
+    for _, h in ipairs(held) do
+        pcall(function()
+            h.track.Priority = h.prio
+            if h.replayed then h.track:Stop(0.2) end -- 우리가 되살린 모션은 정리
+        end)
+    end
+    table.clear(held)
+    holdAnimator = nil
+    holdOn = false
+    setHoldUI(false)
+end
+
+local function startHold()
+    local anim = getAnimator()
+    if not anim then return false end
+    table.clear(held)
+    for _, t in ipairs(anim:GetPlayingAnimationTracks()) do
+        table.insert(held, {
+            track = t,
+            weight = t.WeightTarget,
+            prio = t.Priority,
+            time = t.TimePosition,
+            replayed = false,
+        })
+    end
+    holdAnimator = anim
+    holdOn = true
+    setHoldUI(true)
+    return true
+end
+
+table.insert(conns, holdBtn.Activated:Connect(function()
+    if holdOn then stopHold() else startHold() end
+end))
+
+local function keepHold()
+    if not holdOn then return end
+    -- 리스폰 등으로 애니메이터가 바뀌면 자동 해제
+    if getAnimator() ~= holdAnimator then
+        stopHold()
+        return
+    end
+    for _, h in ipairs(held) do
+        local t = h.track
+        pcall(function()
+            if t.Priority ~= Enum.AnimationPriority.Action4 then
+                t.Priority = Enum.AnimationPriority.Action4 -- 걷기/점프 모션이 덮어쓰지 못하게
+            end
+            if not t.IsPlaying then
+                t:Play(0)
+                t.TimePosition = h.time
+                h.replayed = true
+            end
+            if not t.Looped then t.Looped = true end
+            if math.abs(t.WeightTarget - h.weight) > 0.01 then
+                t:AdjustWeight(h.weight, 0)
+            end
+            h.time = t.TimePosition
+        end)
+    end
+end
+
+table.insert(conns, rs.Stepped:Connect(keepHold))
+table.insert(conns, rs.RenderStepped:Connect(keepHold))
+
+env.MC_Motion_Cleanup = function()
+    motionOn = false
+    restoreSpeed()
+    if holdOn then stopHold() end
+    for _, c in ipairs(conns) do c:Disconnect() end
+    gui:Destroy()
+end
