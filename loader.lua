@@ -11,6 +11,8 @@ local files = {
     "airwalk.lua",     -- 공중걷기
     "batcombo.lua",    -- 연속배트 + 핑
     "drop.lua",        -- 아이템 드롭
+    "fling.lua",
+    "BringHitbox.lua",
 }
 
 for _, name in ipairs(files) do
