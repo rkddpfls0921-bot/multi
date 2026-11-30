@@ -507,24 +507,8 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 	local targetPlr = nil
 	local targetHrp = nil
 
-	-- 1순위: 우선 공격 리스트 대상 중 가장 가까운 유효 대상
-	local bestPriorityDist = math.huge
-	for plr, isPriority in pairs(priorityList) do
-		if isPriority then
-			local pHrp = getValidHrp(plr)
-			if pHrp then
-				local dist = (myHrp.Position - pHrp.Position).Magnitude
-				if dist < bestPriorityDist then
-					bestPriorityDist = dist
-					targetPlr = plr
-					targetHrp = pHrp
-				end
-			end
-		end
-	end
-
-	-- 2순위: 단일 지정 타겟
-	if not targetHrp and selectedTarget then
+	-- 1순위: 단일 지정 타겟 (딱 1명, 우선대상보다 더 중요)
+	if selectedTarget then
 		local sHrp = getValidHrp(selectedTarget)
 		if sHrp then
 			targetPlr = selectedTarget
@@ -532,7 +516,25 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 		end
 	end
 
-	-- 3순위: 제외 목록을 뺀 가장 가까운 유저
+	-- 2순위: 우선 대상 중 가장 가까운 유효 대상 (타겟이 없거나 유효하지 않을 때)
+	if not targetHrp then
+		local bestPriorityDist = math.huge
+		for plr, isPriority in pairs(priorityList) do
+			if isPriority then
+				local pHrp = getValidHrp(plr)
+				if pHrp then
+					local dist = (myHrp.Position - pHrp.Position).Magnitude
+					if dist < bestPriorityDist then
+						bestPriorityDist = dist
+						targetPlr = plr
+						targetHrp = pHrp
+					end
+				end
+			end
+		end
+	end
+
+	-- 3순위: 우선 대상이 없으면 제외 목록을 뺀 가장 가까운 유저
 	if not targetHrp then
 		local shortestDist = math.huge
 		for _, otherPlayer in ipairs(Players:GetPlayers()) do
