@@ -622,8 +622,9 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 			local now = os.clock()
 			if now - lastAttackTime >= ATTACK_INTERVAL then
 				lastAttackTime = now
+				-- 손에 든 도구 이름에 "slap"이 포함된 경우에만 공격 발동 (대소문자 무시)
 				local tool = myChar:FindFirstChildOfClass("Tool")
-				if tool then
+				if tool and string.find(string.lower(tool.Name), "slap", 1, true) then
 					tool:Activate()
 				end
 			end
