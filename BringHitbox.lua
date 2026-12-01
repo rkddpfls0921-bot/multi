@@ -11,6 +11,8 @@ if env.MC_Hitbox_Cleanup then pcall(env.MC_Hitbox_Cleanup) end
 local parent = (gethui and gethui()) or p:WaitForChild("PlayerGui")
 local conns = {}
 
+local DEBUG = true              -- true: 안 끌려올 때 이유를 콘솔에 출력
+local SAFE_ZONE_CHECK = true     -- false: 안전구역/보호막 판정을 끄고 모두 끌어옴 (테스트용)
 local whitelist = {}        -- 제외 대상 (화이트리스트)
 local priorityList = {}      -- 우선 공격 대상 리스트
 local savedCFrames = {}      -- [Player] = 최초 CFrame
@@ -25,70 +27,82 @@ local featureOn = false
 local ATTACK_INTERVAL = 1 / 20
 local lastAttackTime = 0
 
--- 특정 좌표(pos)가 BasePart의 X/Z 범위 안에 있고 파트 위쪽(타워 내부 높이)에 있는지 확인
-local function isInsideTowerPart(pos, part, marginXZ)
-	if not part or not part:IsA("BasePart") then return false end
-	local margin = marginXZ or 4
-	local localPos = part.CFrame:PointToObjectSpace(pos)
-	local halfSize = part.Size * 0.5
-	return math.abs(localPos.X) <= (halfSize.X + margin)
-		and math.abs(localPos.Z) <= (halfSize.Z + margin)
-		and math.abs(localPos.Y) <= (halfSize.Y + 18)
+-- ===== 안전구역 판정 (이 게임 구조 기준) =====
+-- 안전구역 = Workspace.SAFEZONES 폴더 안의 파트들 + "SAFE ZONE" 모델 안의 SafeZone 파트들
+-- (SafeText 같은 글자 파트는 제외). 대상이 이 파트 영역 안에 있으면 안전구역으로 봄.
+local zoneParts = {}
+local lastZoneScan = -math.huge
+local ZONE_RESCAN = 10      -- 몇 초마다 구역 목록을 다시 찾을지
+local ZONE_MARGIN = 1       -- 가로/세로(X,Z) 경계 여유(스터드)
+local ZONE_MARGIN_Y = 6     -- 높이(Y) 여유: 얇은 바닥 파트(두께 5) 위에 서 있는 사람도 구역 안으로 판정
+
+local function isZoneName(name)
+	local n = string.lower(name)
+	return n == "safezones" or n == "safe zone" or n == "safezone"
 end
 
--- TowerCase 파트 목록 캐시 (매 프레임 GetDescendants 호출 방지)
-local towerParts = {}
-local towerCaseRef = nil
-local lastTowerScan = -math.huge
-local TOWER_RESCAN = 3
-
-local function getTowerParts()
-	local towerCase = workspace:FindFirstChild("TowerCase")
-	if not towerCase then
-		towerCaseRef = nil
-		table.clear(towerParts)
-		return nil
+local function addZoneParts(root)
+	if root:IsA("BasePart") and not string.find(string.lower(root.Name), "text", 1, true) then
+		table.insert(zoneParts, root)
 	end
+	for _, d in ipairs(root:GetDescendants()) do
+		if d:IsA("BasePart") and not string.find(string.lower(d.Name), "text", 1, true) then
+			table.insert(zoneParts, d)
+		end
+	end
+end
+
+local function scanZones(parent, depth)
+	for _, c in ipairs(parent:GetChildren()) do
+		if isZoneName(c.Name) then
+			addZoneParts(c)
+		elseif depth < 3 and (c:IsA("Folder") or c:IsA("Model"))
+			and c.Name ~= "TowerCase" and not c:FindFirstChildOfClass("Humanoid") then
+			scanZones(c, depth + 1)
+		end
+	end
+end
+
+local function refreshZones(force)
 	local now = os.clock()
-	if towerCase ~= towerCaseRef or now - lastTowerScan >= TOWER_RESCAN then
-		towerCaseRef = towerCase
-		lastTowerScan = now
-		table.clear(towerParts)
-		for _, desc in ipairs(towerCase:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				table.insert(towerParts, desc)
+	if not force and now - lastZoneScan < ZONE_RESCAN then return end
+	lastZoneScan = now
+	table.clear(zoneParts)
+	scanZones(workspace, 1)
+end
+
+-- 좌표가 안전구역 파트 안에 있는지
+local function posInSafeZone(pos)
+	for _, part in ipairs(zoneParts) do
+		if part.Parent then
+			local lp = part.CFrame:PointToObjectSpace(pos)
+			local h = part.Size * 0.5
+			if math.abs(lp.X) <= h.X + ZONE_MARGIN
+				and math.abs(lp.Y) <= h.Y + ZONE_MARGIN_Y
+				and math.abs(lp.Z) <= h.Z + ZONE_MARGIN then
+				return true
 			end
 		end
 	end
-	return towerParts
+	return false
 end
 
--- 대상이 안전구역(로비 / 타워 밖 / ForceField 상태)에 있는지 판별
--- 이미 끌어온 대상은 "끌려오기 전 원래 위치" 기준으로 판정 (끌어오자마자 안전구역으로 판정되어 깜빡이는 문제 방지)
+-- 대상이 안전구역(보호막 / 안전구역 파트 안)에 있는지 판별
+-- 이미 끌어온 대상은 "끌려오기 전 원래 위치" 기준으로 판정 (끌어오자마자 판정이 바뀌어 깜빡이는 문제 방지)
 local function isInSafeZone(plr, hrp)
+	if not SAFE_ZONE_CHECK then return false end
 	if not plr or not hrp then return true end
 	local char = plr.Character
 	if not char then return true end
 
-	-- 1) 무적 보호막(ForceField)이 있으면 안전구역(스폰 보호)으로 판정
 	if char:FindFirstChildOfClass("ForceField") then
 		return true
 	end
 
-	-- 2) Workspace.TowerCase 내부에 있으면 전투 구역(안전구역 아님)으로 판정
-	local parts = getTowerParts()
-	if parts then
-		local saved = savedCFrames[plr]
-		local pos = (saved and savedHrps[plr] == hrp) and saved.Position or hrp.Position
-		for _, part in ipairs(parts) do
-			if part.Parent and isInsideTowerPart(pos, part, 4) then
-				return false
-			end
-		end
-		return true
-	end
-
-	return false
+	refreshZones(false)
+	local saved = savedCFrames[plr]
+	local pos = (saved and savedHrps[plr] == hrp) and saved.Position or hrp.Position
+	return posInSafeZone(pos)
 end
 
 -- 최초 위치 시각 표시 생성/제거 함수
@@ -472,12 +486,43 @@ table.insert(conns, mainBtn.Activated:Connect(function()
 
 	if featureOn then
 		lastAttackTime = 0
+		refreshZones(true)
 		searchBox.Text = ""
 		refreshListUI()
 	else
 		restoreAllTargets()
 	end
 end))
+
+-- 디버그: 대상이 건너뛰어지는 이유 출력
+local lastDebug = 0
+local function debugWhy(myHrp)
+	if not DEBUG then return end
+	local now = os.clock()
+	if now - lastDebug < 2 then return end
+	lastDebug = now
+	local others = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= p then
+			others += 1
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local reason
+			if whitelist[plr] then reason = "화이트리스트"
+			elseif not char then reason = "캐릭터 없음"
+			elseif not hum or hum.Health <= 0 then reason = "Humanoid 없음/사망"
+			elseif not hrp then reason = "HumanoidRootPart 없음"
+			elseif char:FindFirstChildOfClass("ForceField") then reason = "ForceField(보호막)"
+			elseif isInSafeZone(plr, hrp) then
+				reason = ("안전구역 안 (로드된 구역파트 %d개)"):format(#zoneParts)
+			else reason = "유효" end
+			print(("[BringHitbox] %s → %s"):format(plr.Name, reason))
+		end
+	end
+	print(("[BringHitbox] 다른 플레이어 %d명 / 안전구역 파트 %d개 / 타겟=%s"):format(
+		others, #zoneParts, tostring(selectedTarget)))
+end
 
 -- 유효한 캐릭터 HRP 반환 헬퍼 (안전구역에 있으면 nil 반환)
 local function getValidHrp(plr)
@@ -502,7 +547,13 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 	local myChar = p.Character
 	local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-	if not myHrp or not myHum or myHum.Health <= 0 then return end
+	if not myHrp or not myHum or myHum.Health <= 0 then
+		if DEBUG and os.clock() - lastDebug >= 2 then
+			lastDebug = os.clock()
+			print("[BringHitbox] 내 캐릭터 문제: HRP=", myHrp, " Humanoid=", myHum)
+		end
+		return
+	end
 
 	local targetPlr = nil
 	local targetHrp = nil
@@ -549,6 +600,8 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 			end
 		end
 	end
+
+	if not targetHrp then debugWhy(myHrp) end
 
 	-- 타겟이 변경되었을 때 이전 타겟 원위치 복원 및 마커 정리
 	if currentActiveTarget and currentActiveTarget ~= targetPlr then
