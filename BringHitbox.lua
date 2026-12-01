@@ -23,9 +23,29 @@ local selectedTarget = nil    -- 단일 고정 타겟 (nil이면 우선순위/�
 local activeTab = "Target"   -- "Target" | "Priority" | "Whitelist"
 local featureOn = false
 
--- 자동 공격 주기 설정 (초당 20번 = 0.05초 간격)
-local ATTACK_INTERVAL = 1 / 20
-local lastAttackTime = 0
+-- 자동 공격: "slap"이 이름에 들어간 도구만, 쿨타임이 돌 때마다 한 번씩만 공격
+-- 쿨타임은 도구 안 Config 폴더의 값에서 읽음 (슬랩마다 다름): 도구.Config.<COOLDOWN_NAME>
+local COOLDOWN_NAME = "Cooldown"     -- 일반 공격 쿨타임이 AbilityCooldown 쪽이면 이 값을 "AbilityCooldown"으로 바꾸세요
+local COOLDOWN_SCALE = 1             -- 값이 초 단위가 아니면 환산 (예: 10분의 1초 단위면 0.1)
+local COOLDOWN_MARGIN = 0.05         -- 쿨타임이 끝난 직후 한 박자 여유(초)
+local DEFAULT_COOLDOWN = 3           -- Config 값을 못 읽을 때 쓸 쿨타임(초)
+
+local lastHit = setmetatable({}, {__mode = "k"})  -- [Tool] = 마지막 공격 시각
+
+local function isSlapTool(t)
+	return t and t:IsA("Tool") and string.find(string.lower(t.Name), "slap", 1, true) ~= nil
+end
+
+local function getCooldown(tool)
+	local cfg = tool:FindFirstChild("Config")
+	local v = cfg and cfg:FindFirstChild(COOLDOWN_NAME)
+	local n = v and tonumber(v.Value)
+	if not n then
+		n = tonumber(tool:GetAttribute(COOLDOWN_NAME))
+	end
+	if n then return n * COOLDOWN_SCALE end
+	return DEFAULT_COOLDOWN
+end
 
 -- ===== 안전구역 판정 (이 게임 구조 기준) =====
 -- 안전구역 = Workspace.SAFEZONES 폴더 안의 파트들 + "SAFE ZONE" 모델 안의 SafeZone 파트들
@@ -485,7 +505,6 @@ table.insert(conns, mainBtn.Activated:Connect(function()
 	settingFrame.Visible = featureOn
 
 	if featureOn then
-		lastAttackTime = 0
 		refreshZones(true)
 		searchBox.Text = ""
 		refreshListUI()
@@ -619,12 +638,13 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 			targetHrp.AssemblyAngularVelocity = Vector3.zero
 			targetHrp.CFrame = myHrp.CFrame * CFrame.new(0, 0, -2)
 
-			local now = os.clock()
-			if now - lastAttackTime >= ATTACK_INTERVAL then
-				lastAttackTime = now
-				-- 손에 든 도구 이름에 "slap"이 포함된 경우에만 공격 발동 (대소문자 무시)
-				local tool = myChar:FindFirstChildOfClass("Tool")
-				if tool and string.find(string.lower(tool.Name), "slap", 1, true) then
+			-- 손에 든 도구 이름에 "slap"이 포함될 때, 그 도구의 쿨타임이 돌 때마다 한 번만 공격
+			local tool = myChar:FindFirstChildOfClass("Tool")
+			if isSlapTool(tool) then
+				local now = os.clock()
+				local last = lastHit[tool]
+				if not last or now - last >= getCooldown(tool) + COOLDOWN_MARGIN then
+					lastHit[tool] = now
 					tool:Activate()
 				end
 			end
