@@ -30,6 +30,9 @@ local COOLDOWN_SCALE = 1             -- 값이 초 단위가 아니면 환산 (�
 local COOLDOWN_MARGIN = 0.05         -- 쿨타임이 끝난 직후 한 박자 여유(초)
 local DEFAULT_COOLDOWN = 3           -- Config 값을 못 읽을 때 쓸 쿨타임(초)
 
+-- 대상을 내 앞 몇 스터드에 고정할지
+local PULL_DISTANCE = 0.5
+
 local lastHit = setmetatable({}, {__mode = "k"})  -- [Tool] = 마지막 공격 시각
 
 local function isSlapTool(t)
@@ -559,7 +562,7 @@ local function getValidHrp(plr)
 	return nil
 end
 
--- 메인 루프: 최초 위치 저장 & 마커 표시 → 내 앞 2스터드 고정 + 자동 공격
+-- 메인 루프: 최초 위치 저장 & 마커 표시 → 내 앞 PULL_DISTANCE 스터드 고정 + 자동 공격
 table.insert(conns, rs.RenderStepped:Connect(function()
 	if not featureOn then return end
 
@@ -628,7 +631,7 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 	end
 	currentActiveTarget = targetPlr
 
-	-- 4순위: 끌기 전 최초 좌표 기록 및 마커 표시 후 내 앞 2스터드 고정 + 자동 공격
+	-- 4순위: 끌기 전 최초 좌표 기록 및 마커 표시 후 내 앞 PULL_DISTANCE 스터드 고정 + 자동 공격
 	if targetPlr and targetHrp then
 		saveInitialCFrame(targetPlr, targetHrp)
 
@@ -636,7 +639,7 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 			targetHrp.CanCollide = false
 			targetHrp.AssemblyLinearVelocity = Vector3.zero
 			targetHrp.AssemblyAngularVelocity = Vector3.zero
-			targetHrp.CFrame = myHrp.CFrame * CFrame.new(0, 0, -2)
+			targetHrp.CFrame = myHrp.CFrame * CFrame.new(0, 0, -PULL_DISTANCE)
 
 			-- 손에 든 도구 이름에 "slap"이 포함될 때, 그 도구의 쿨타임이 돌 때마다 한 번만 공격
 			local tool = myChar:FindFirstChildOfClass("Tool")
