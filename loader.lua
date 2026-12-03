@@ -13,6 +13,7 @@ local files = {
     "drop.lua",        -- 아이템 드롭
     "fling.lua",
     "BringHitbox.lua",
+    "motionsearch.lua",
 }
 
 for _, name in ipairs(files) do
