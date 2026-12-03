@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local rs = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 local Stats = game:GetService("Stats")
 local p = Players.LocalPlayer
 while not p do task.wait() p = Players.LocalPlayer end
@@ -67,6 +68,54 @@ win.Position = WIN_POS
 win.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
 win.BorderSizePixel = 0
 win.Visible = false
+
+-- 드래그용 제목 줄 (창 바로 위에 붙어 있음, 눌러서 끌면 창이 이동)
+local titleBar = Instance.new("Frame", win)
+titleBar.Size = UDim2.new(1, 0, 0, 24)
+titleBar.Position = UDim2.new(0, 0, 0, -24)
+titleBar.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+titleBar.BorderSizePixel = 0
+titleBar.Active = true
+
+local titleText = Instance.new("TextLabel", titleBar)
+titleText.Size = UDim2.new(1, 0, 1, 0)
+titleText.BackgroundTransparency = 1
+titleText.Text = "≡ 텔레포트 (끌어서 이동)"
+titleText.TextColor3 = Color3.fromRGB(180, 180, 180)
+titleText.TextSize = 11
+titleText.Font = Enum.Font.SourceSansBold
+
+local dragging = false
+local dragInput, dragStart, startPos
+
+table.insert(conns, titleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragInput = input
+        dragStart = input.Position
+        startPos = win.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end))
+
+table.insert(conns, UIS.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        local screen = gui.AbsoluteSize
+        local ax = screen.X * startPos.X.Scale + startPos.X.Offset + delta.X
+        local ay = screen.Y * startPos.Y.Scale + startPos.Y.Offset + delta.Y
+        -- 화면 밖으로 완전히 사라지지 않게 제한
+        ax = math.clamp(ax, 0, math.max(0, screen.X - 60))
+        ay = math.clamp(ay, 24, math.max(24, screen.Y - 30))
+        win.Position = UDim2.new(0, ax, 0, ay)
+    end
+end))
 
 local status = Instance.new("TextLabel", win)
 status.Size = UDim2.new(1, -10, 0, 34)
