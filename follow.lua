@@ -150,7 +150,11 @@ end))
 
 local followOn = false
 local selectedTarget = nil
-local followDistance = 0.5
+local followDistance = 0
+
+-- 추적 설정
+local FOLLOW_SMOOTH = 1   -- 1 = 매 프레임 상대 위치로 즉시 붙음 (빠른 상대도 안 뒤처짐). 0.2처럼 낮추면 부드럽지만 뒤처짐
+local LEAD_TIME = 0       -- 상대 속도 예측(초). 빠른 상대보다 약간 앞서 붙고 싶으면 0.05~0.15
 
 local refreshFollowList
 refreshFollowList = function()
@@ -356,7 +360,7 @@ local function aliveHrp(plr)
     return nil
 end
 
-table.insert(conns, rs.RenderStepped:Connect(function(dt)
+local function followStep(dt)
     if not followOn then return end
     local c = p.Character
     local hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -383,11 +387,29 @@ table.insert(conns, rs.RenderStepped:Connect(function(dt)
     end
 
     if targetHrp then
-        local alpha = 1 - 0.8 ^ (dt * 60) -- 60FPS 기준 0.2와 동일
-        local targetCFrame = targetHrp.CFrame * CFrame.new(0, 0, followDistance)
-        hrp.CFrame = hrp.CFrame:Lerp(targetCFrame, alpha)
+        local goal = targetHrp.CFrame * CFrame.new(0, 0, followDistance)
+        if LEAD_TIME > 0 then
+            goal = goal + targetHrp.AssemblyLinearVelocity * LEAD_TIME
+        end
+        if FOLLOW_SMOOTH >= 1 then
+            hrp.CFrame = goal
+        else
+            local alpha = 1 - (1 - FOLLOW_SMOOTH) ^ ((dt or 1 / 60) * 60)
+            hrp.CFrame = hrp.CFrame:Lerp(goal, alpha)
+        end
         hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
     end
+end
+
+-- 화면 갱신 직전(보이는 위치)과 물리 계산 직전(실제 위치) 두 번 맞춰서 중간에 끊기지 않게 함
+table.insert(conns, rs.RenderStepped:Connect(function(dt)
+    followStep(dt)
+end))
+
+local preSim = rs.PreSimulation or rs.Stepped
+table.insert(conns, preSim:Connect(function(a, b)
+    followStep(b or a)
 end))
 
 env.MC_Follow_Cleanup = function()
