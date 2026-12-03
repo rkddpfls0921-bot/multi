@@ -54,9 +54,28 @@ searchBtn.Text = "🔍 검색"
 searchBtn.Font = Enum.Font.SourceSansBold
 searchBtn.TextSize = 12
 
+-- 종류 탭: 이모트 / 모션팩
+local emoteTab = Instance.new("TextButton", panel)
+emoteTab.Size = UDim2.new(0.5, -7, 0, 24)
+emoteTab.Position = UDim2.new(0, 5, 0, 40)
+emoteTab.BorderSizePixel = 0
+emoteTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+emoteTab.Text = "이모트"
+emoteTab.Font = Enum.Font.SourceSansBold
+emoteTab.TextSize = 12
+
+local packTab = Instance.new("TextButton", panel)
+packTab.Size = UDim2.new(0.5, -7, 0, 24)
+packTab.Position = UDim2.new(0.5, 2, 0, 40)
+packTab.BorderSizePixel = 0
+packTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+packTab.Text = "모션팩"
+packTab.Font = Enum.Font.SourceSansBold
+packTab.TextSize = 12
+
 local scroll = Instance.new("ScrollingFrame", panel)
-scroll.Size = UDim2.new(1, -10, 1, -110)
-scroll.Position = UDim2.new(0, 5, 0, 40)
+scroll.Size = UDim2.new(1, -10, 1, -140)
+scroll.Position = UDim2.new(0, 5, 0, 70)
 scroll.BackgroundTransparency = 1
 scroll.BorderSizePixel = 0
 scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -71,14 +90,24 @@ table.insert(conns, uiList:GetPropertyChangedSignal("AbsoluteContentSize"):Conne
 end))
 
 local stopBtn = Instance.new("TextButton", panel)
-stopBtn.Size = UDim2.new(1, -10, 0, 28)
+stopBtn.Size = UDim2.new(0.5, -8, 0, 28)
 stopBtn.Position = UDim2.new(0, 5, 1, -65)
 stopBtn.BackgroundColor3 = Color3.fromRGB(90, 40, 40)
 stopBtn.BorderSizePixel = 0
 stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-stopBtn.Text = "■ 모션 정지"
+stopBtn.Text = "■ 이모트 정지"
 stopBtn.Font = Enum.Font.SourceSansBold
 stopBtn.TextSize = 12
+
+local restoreBtn = Instance.new("TextButton", panel)
+restoreBtn.Size = UDim2.new(0.5, -8, 0, 28)
+restoreBtn.Position = UDim2.new(0.5, 3, 1, -65)
+restoreBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 90)
+restoreBtn.BorderSizePixel = 0
+restoreBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+restoreBtn.Text = "↺ 기본 모션"
+restoreBtn.Font = Enum.Font.SourceSansBold
+restoreBtn.TextSize = 12
 
 local status = Instance.new("TextLabel", panel)
 status.Size = UDim2.new(1, -10, 0, 28)
@@ -96,25 +125,16 @@ local function setStatus(t)
 end
 
 ---------------------------------------------------------------
--- 모션 재생
+-- 공용: 캐릭터 / 에셋에서 Animation ID 꺼내기
 ---------------------------------------------------------------
-local currentTrack = nil
-
-local function stopMotion()
-    if currentTrack then
-        pcall(function() currentTrack:Stop(0.2) end)
-        currentTrack = nil
-    end
-end
-
 local function getAnimator()
     local c = p.Character
     local h = c and c:FindFirstChildOfClass("Humanoid")
     return h and h:FindFirstChildOfClass("Animator")
 end
 
--- 마켓플레이스 에셋에서 실제 Animation ID 목록을 꺼냄
-local function resolveAnimIds(assetId)
+-- 마켓플레이스 에셋에서 실제 Animation ID 목록을 꺼냄 (includeRaw: 못 찾으면 에셋 ID를 그대로 후보에 추가)
+local function resolveAnimIds(assetId, includeRaw)
     local ids = {}
     local ok, objs = pcall(function()
         return game:GetObjects("rbxassetid://" .. assetId)
@@ -131,14 +151,27 @@ local function resolveAnimIds(assetId)
             end
         end
     end
-    -- 위 방법으로 못 찾으면 에셋 ID를 그대로 시도
-    table.insert(ids, "rbxassetid://" .. assetId)
+    if includeRaw then
+        table.insert(ids, "rbxassetid://" .. assetId)
+    end
     return ids
+end
+
+---------------------------------------------------------------
+-- 이모트 재생
+---------------------------------------------------------------
+local currentTrack = nil
+
+local function stopMotion()
+    if currentTrack then
+        pcall(function() currentTrack:Stop(0.2) end)
+        currentTrack = nil
+    end
 end
 
 local busy = false
 
-local function playMotion(assetId, name)
+local function playEmote(assetId, name)
     if busy then return end
     busy = true
     setStatus("불러오는 중: " .. name)
@@ -151,7 +184,7 @@ local function playMotion(assetId, name)
     end
 
     stopMotion()
-    local ids = resolveAnimIds(assetId)
+    local ids = resolveAnimIds(assetId, true)
 
     for _, animId in ipairs(ids) do
         local ok, track = pcall(function()
@@ -186,28 +219,194 @@ local function playMotion(assetId, name)
 end
 
 ---------------------------------------------------------------
+-- 모션팩 적용 (Animate 스크립트의 걷기/달리기/점프 등 교체)
+---------------------------------------------------------------
+local function findAnim(animate, folder, child)
+    local f = animate and animate:FindFirstChild(folder)
+    return f and f:FindFirstChild(child)
+end
+
+-- 현재 Animate 스크립트의 기본 모션 ID를 저장
+local function snapshot(animate)
+    local function g(f, c)
+        local a = findAnim(animate, f, c)
+        return a and a.AnimationId or nil
+    end
+    return {
+        idle = { g("idle", "Animation1"), g("idle", "Animation2") },
+        walk = { g("walk", "WalkAnim") },
+        run = { g("run", "RunAnim") },
+        jump = { g("jump", "JumpAnim") },
+        fall = { g("fall", "FallAnim") },
+        climb = { g("climb", "ClimbAnim") },
+        swim = { g("swim", "Swim") },
+        swimidle = { g("swimidle", "SwimIdle") },
+    }
+end
+
+local SLOT_TARGETS = {
+    { key = "idle", folder = "idle", child = "Animation1", idx = 1 },
+    { key = "idle", folder = "idle", child = "Animation2", idx = 2 },
+    { key = "walk", folder = "walk", child = "WalkAnim", idx = 1 },
+    { key = "run", folder = "run", child = "RunAnim", idx = 1 },
+    { key = "jump", folder = "jump", child = "JumpAnim", idx = 1 },
+    { key = "fall", folder = "fall", child = "FallAnim", idx = 1 },
+    { key = "climb", folder = "climb", child = "ClimbAnim", idx = 1 },
+    { key = "swim", folder = "swim", child = "Swim", idx = 1 },
+    { key = "swimidle", folder = "swimidle", child = "SwimIdle", idx = 1 },
+}
+
+local function applyIds(animate, ids)
+    animate.Disabled = true
+    local animator = getAnimator()
+    if animator then
+        for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+            if t ~= currentTrack then
+                pcall(function() t:Stop(0) end)
+            end
+        end
+    end
+    for _, s in ipairs(SLOT_TARGETS) do
+        local list = ids[s.key]
+        local id = list and (list[s.idx] or list[1])
+        local inst = findAnim(animate, s.folder, s.child)
+        if inst and id then
+            inst.AnimationId = id
+        end
+    end
+    animate.Disabled = false
+end
+
+-- 번들에 들어있는 에셋 이름으로 어떤 동작인지 판별
+local function slotOf(name)
+    local n = string.lower(name)
+    if string.find(n, "swim", 1, true) then
+        if string.find(n, "idle", 1, true) then return "swimidle" end
+        return "swim"
+    end
+    for _, k in ipairs({ "idle", "walk", "run", "jump", "fall", "climb" }) do
+        if string.find(n, k, 1, true) then return k end
+    end
+    return nil
+end
+
+local origSnap, origChar = nil, nil
+local lastPack, lastPackName = nil, nil
+
+local function applyPack(bundleId, name)
+    if busy then return end
+    busy = true
+    setStatus("모션팩 불러오는 중: " .. name)
+
+    local char = p.Character
+    local animate = char and char:FindFirstChild("Animate")
+    if not animate then
+        setStatus("이 게임에서는 모션팩을 적용할 수 없어요 (Animate 없음)")
+        busy = false
+        return
+    end
+
+    local ok, details = pcall(function()
+        return game:GetService("AvatarEditorService"):GetItemDetails(tonumber(bundleId), Enum.AvatarItemType.Bundle)
+    end)
+    local items = ok and details and details.BundledItems
+    if not items or #items == 0 then
+        setStatus("모션팩 구성을 불러오지 못했어요: " .. tostring(details))
+        busy = false
+        return
+    end
+
+    local newIds, count = {}, 0
+    for _, item in ipairs(items) do
+        local key = slotOf(tostring(item.Name or ""))
+        if key and not newIds[key] then
+            local ids = resolveAnimIds(tostring(item.Id), false)
+            if #ids > 0 then
+                newIds[key] = ids
+                count += 1
+            end
+        end
+    end
+
+    if count == 0 then
+        setStatus("모션을 불러오지 못했어요 (이 모션팩은 사용할 수 없음)")
+        busy = false
+        return
+    end
+
+    -- 처음 적용할 때 기본 모션 저장 (되돌리기용)
+    if origChar ~= char then
+        origSnap = snapshot(animate)
+        origChar = char
+    end
+
+    applyIds(animate, newIds)
+    lastPack, lastPackName = newIds, name
+    setStatus("적용됨: " .. name .. " (" .. count .. "개 동작)")
+    busy = false
+end
+
+local function restoreDefault()
+    lastPack, lastPackName = nil, nil
+    local char = p.Character
+    local animate = char and char:FindFirstChild("Animate")
+    if animate and origSnap and origChar == char then
+        applyIds(animate, origSnap)
+        setStatus("기본 모션으로 되돌렸어요")
+    else
+        setStatus("기본 모션 상태예요")
+    end
+end
+
+-- 리스폰하면 적용했던 모션팩을 새 캐릭터에도 다시 적용
+table.insert(conns, p.CharacterAdded:Connect(function(char)
+    if not lastPack then return end
+    task.spawn(function()
+        local animate = char:WaitForChild("Animate", 10)
+        if animate and lastPack then
+            task.wait(0.5)
+            origSnap = snapshot(animate)
+            origChar = char
+            applyIds(animate, lastPack)
+        end
+    end)
+end))
+
+---------------------------------------------------------------
 -- 마켓플레이스 검색
 ---------------------------------------------------------------
+local mode = "emote" -- "emote" | "pack"
+
+local function refreshTabs()
+    emoteTab.BackgroundColor3 = mode == "emote" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
+    packTab.BackgroundColor3 = mode == "pack" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
+end
+refreshTabs()
+
 local function clearResults()
     for _, child in ipairs(scroll:GetChildren()) do
         if child:IsA("TextButton") then child:Destroy() end
     end
 end
 
-local function addResult(index, assetId, name)
+local function addResult(index, id, name, resultMode)
     local b = Instance.new("TextButton", scroll)
     b.Size = UDim2.new(1, 0, 0, 30)
     b.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
     b.BorderSizePixel = 0
     b.TextColor3 = Color3.fromRGB(255, 255, 255)
-    b.Text = "▶ " .. name
+    b.Text = (resultMode == "pack" and "📦 " or "▶ ") .. name
     b.Font = Enum.Font.SourceSans
     b.TextSize = 12
     b.TextXAlignment = Enum.TextXAlignment.Left
     b.TextTruncate = Enum.TextTruncate.AtEnd
     b.LayoutOrder = index
     b.Activated:Connect(function()
-        task.spawn(playMotion, assetId, name)
+        if resultMode == "pack" then
+            task.spawn(applyPack, id, name)
+        else
+            task.spawn(playEmote, id, name)
+        end
     end)
 end
 
@@ -222,11 +421,12 @@ local function doSearch()
     end
     searching = true
     clearResults()
+    local searchMode = mode
 
     -- 숫자만 입력하면 그 ID를 바로 목록에 추가
     if keyword:match("^%d+$") then
-        addResult(1, keyword, "ID " .. keyword)
-        setStatus("ID 모션: 눌러서 재생하세요")
+        addResult(1, keyword, "ID " .. keyword, searchMode)
+        setStatus("ID 항목: 눌러서 적용하세요")
         searching = false
         return
     end
@@ -236,7 +436,11 @@ local function doSearch()
         local AES = game:GetService("AvatarEditorService")
         local params = CatalogSearchParams.new()
         params.SearchKeyword = keyword
-        params.AssetTypes = {Enum.AvatarAssetType.EmoteAnimation}
+        if searchMode == "pack" then
+            params.BundleTypes = { Enum.BundleType.Animations }
+        else
+            params.AssetTypes = { Enum.AvatarAssetType.EmoteAnimation }
+        end
         params.SortType = Enum.CatalogSortType.Relevance
         params.Limit = 30
         local pages = AES:SearchCatalog(params)
@@ -249,12 +453,26 @@ local function doSearch()
         setStatus("검색 결과가 없어요")
     else
         for i, item in ipairs(items) do
-            addResult(i, tostring(item.Id), tostring(item.Name or item.Id))
+            addResult(i, tostring(item.Id), tostring(item.Name or item.Id), searchMode)
         end
-        setStatus(#items .. "개 결과 - 눌러서 재생")
+        setStatus(#items .. "개 결과 - 눌러서 " .. (searchMode == "pack" and "적용" or "재생"))
     end
     searching = false
 end
+
+table.insert(conns, emoteTab.Activated:Connect(function()
+    mode = "emote"
+    refreshTabs()
+    clearResults()
+    setStatus("이모트 검색: 이름을 입력하세요")
+end))
+
+table.insert(conns, packTab.Activated:Connect(function()
+    mode = "pack"
+    refreshTabs()
+    clearResults()
+    setStatus("모션팩 검색: 이름을 입력하세요 (예: ninja)")
+end))
 
 table.insert(conns, searchBtn.Activated:Connect(function()
     task.spawn(doSearch)
@@ -266,8 +484,10 @@ end))
 
 table.insert(conns, stopBtn.Activated:Connect(function()
     stopMotion()
-    setStatus("정지됨")
+    setStatus("이모트 정지됨")
 end))
+
+table.insert(conns, restoreBtn.Activated:Connect(restoreDefault))
 
 ---------------------------------------------------------------
 -- 켜기/끄기
