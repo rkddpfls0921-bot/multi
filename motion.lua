@@ -175,8 +175,10 @@ local function startHold()
     if not anim then return false end
     table.clear(held)
     for _, t in ipairs(anim:GetPlayingAnimationTracks()) do
+        local animObj = t.Animation
         table.insert(held, {
             track = t,
+            animId = animObj and animObj.AnimationId or nil, -- 리스폰 후 새 캐릭터에 다시 재생할 때 사용
             weight = t.WeightTarget,
             prio = t.Priority,
             time = t.TimePosition,
@@ -193,12 +195,45 @@ table.insert(conns, holdBtn.Activated:Connect(function()
     if holdOn then stopHold() else startHold() end
 end))
 
+-- 죽고 리스폰해서 애니메이터가 새로 생겼을 때: 죽기 전 모션을 새 캐릭터에 다시 재생
+local function rebindHold(newAnim)
+    local newHeld = {}
+    for _, h in ipairs(held) do
+        if h.animId and h.animId ~= "" then
+            local ok, nt = pcall(function()
+                local a = Instance.new("Animation")
+                a.AnimationId = h.animId
+                return newAnim:LoadAnimation(a)
+            end)
+            if ok and nt then
+                pcall(function()
+                    nt.Priority = Enum.AnimationPriority.Action4
+                    nt.Looped = true
+                    nt:Play(0, h.weight, 1)
+                    nt.TimePosition = h.time
+                end)
+                table.insert(newHeld, {
+                    track = nt,
+                    animId = h.animId,
+                    weight = h.weight,
+                    prio = h.prio,
+                    time = h.time,
+                    replayed = true, -- 우리가 만든 모션이므로 끌 때 정리
+                })
+            end
+        end
+    end
+    held = newHeld
+    holdAnimator = newAnim
+end
+
 local function keepHold()
     if not holdOn then return end
-    -- 리스폰 등으로 애니메이터가 바뀌면 자동 해제
-    if getAnimator() ~= holdAnimator then
-        stopHold()
-        return
+    -- 리스폰으로 애니메이터가 바뀌면 죽기 전 모션을 새 캐릭터에 이어서 적용
+    local curAnim = getAnimator()
+    if curAnim ~= holdAnimator then
+        if curAnim then rebindHold(curAnim) end
+        return -- 새 캐릭터가 아직 로드 중이면 기다림 (해제하지 않음)
     end
     for _, h in ipairs(held) do
         local t = h.track
