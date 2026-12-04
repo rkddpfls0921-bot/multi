@@ -6,7 +6,7 @@ local files = {
     "fly.lua",         -- 플라잉
     "speedjump.lua",   -- 스피드업 + 점프높이
     "bright.lua",      -- 필터제거
-    "follow.lua",      -- 플레이어추적
+    "follow_v2.lua",      -- 플레이어추적
     "noclip.lua",      -- 노클립
     "airwalk.lua",     -- 공중걷기
     "batcombo.lua",    -- 연속배트 + 핑
