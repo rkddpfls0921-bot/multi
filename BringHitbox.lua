@@ -31,7 +31,7 @@ local COOLDOWN_MARGIN = 0.05         -- 쿨타임이 끝난 직후 한 박자 �
 local DEFAULT_COOLDOWN = 3           -- Config 값을 못 읽을 때 쓸 쿨타임(초)
 
 -- 대상을 내 앞 몇 스터드에 고정할지
-local PULL_DISTANCE = 0.5
+local PULL_DISTANCE = 2
 
 local lastHit = setmetatable({}, {__mode = "k"})  -- [Tool] = 마지막 공격 시각
 
