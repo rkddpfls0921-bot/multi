@@ -26,8 +26,8 @@ btn.Font = Enum.Font.SourceSansBold
 btn.TextSize = 13
 
 local panel = Instance.new("Frame", gui)
-panel.Size = UDim2.new(0, 260, 0, 330)
-panel.Position = UDim2.new(0, 170, 0.5, -165)
+panel.Size = UDim2.new(0, 260, 0, 360)
+panel.Position = UDim2.new(0, 170, 0.5, -180)
 panel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
 panel.BorderSizePixel = 0
 panel.Visible = false
@@ -54,9 +54,9 @@ searchBtn.Text = "🔍 검색"
 searchBtn.Font = Enum.Font.SourceSansBold
 searchBtn.TextSize = 12
 
--- 종류 탭: 이모트 / 모션팩
+-- 종류 탭: 이모트 / 모션팩 / 싱크
 local emoteTab = Instance.new("TextButton", panel)
-emoteTab.Size = UDim2.new(0.5, -7, 0, 24)
+emoteTab.Size = UDim2.new(1/3, -6, 0, 24)
 emoteTab.Position = UDim2.new(0, 5, 0, 40)
 emoteTab.BorderSizePixel = 0
 emoteTab.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -65,13 +65,22 @@ emoteTab.Font = Enum.Font.SourceSansBold
 emoteTab.TextSize = 12
 
 local packTab = Instance.new("TextButton", panel)
-packTab.Size = UDim2.new(0.5, -7, 0, 24)
-packTab.Position = UDim2.new(0.5, 2, 0, 40)
+packTab.Size = UDim2.new(1/3, -6, 0, 24)
+packTab.Position = UDim2.new(1/3, 2, 0, 40)
 packTab.BorderSizePixel = 0
 packTab.TextColor3 = Color3.fromRGB(255, 255, 255)
 packTab.Text = "모션팩"
 packTab.Font = Enum.Font.SourceSansBold
 packTab.TextSize = 12
+
+local syncTab = Instance.new("TextButton", panel)
+syncTab.Size = UDim2.new(1/3, -6, 0, 24)
+syncTab.Position = UDim2.new(2/3, -1, 0, 40)
+syncTab.BorderSizePixel = 0
+syncTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+syncTab.Text = "🎵 싱크"
+syncTab.Font = Enum.Font.SourceSansBold
+syncTab.TextSize = 12
 
 local scroll = Instance.new("ScrollingFrame", panel)
 scroll.Size = UDim2.new(1, -10, 1, -140)
@@ -88,6 +97,80 @@ uiList.Padding = UDim.new(0, 4)
 table.insert(conns, uiList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     scroll.CanvasSize = UDim2.new(0, 0, 0, uiList.AbsoluteContentSize.Y + 10)
 end))
+
+---------------------------------------------------------------
+-- [싱크] 탭 화면 (결과 목록 자리에 표시)
+---------------------------------------------------------------
+local syncPage = Instance.new("Frame", panel)
+syncPage.Size = scroll.Size
+syncPage.Position = scroll.Position
+syncPage.BackgroundTransparency = 1
+syncPage.Visible = false
+
+-- 지금 싱크 중인 대상 / 춤 이름
+local nowLabel = Instance.new("TextLabel", syncPage)
+nowLabel.Size = UDim2.new(1, 0, 0, 36)
+nowLabel.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+nowLabel.BorderSizePixel = 0
+nowLabel.TextColor3 = Color3.fromRGB(255, 230, 120)
+nowLabel.Font = Enum.Font.SourceSansBold
+nowLabel.TextSize = 12
+nowLabel.TextWrapped = true
+nowLabel.TextXAlignment = Enum.TextXAlignment.Left
+nowLabel.Text = "싱크 대상: 없음 (아래에서 선택)\n춤: -"
+Instance.new("UIPadding", nowLabel).PaddingLeft = UDim.new(0, 6)
+
+-- 시간 보정 슬라이더
+local offTrack = Instance.new("Frame", syncPage)
+offTrack.Size = UDim2.new(1, 0, 0, 30)
+offTrack.Position = UDim2.new(0, 0, 0, 40)
+offTrack.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+offTrack.BorderSizePixel = 0
+offTrack.Active = true
+
+local offFill = Instance.new("Frame", offTrack)
+offFill.BackgroundColor3 = Color3.fromRGB(70, 130, 70)
+offFill.BorderSizePixel = 0
+
+local offCenter = Instance.new("Frame", offTrack)
+offCenter.Size = UDim2.new(0, 2, 1, 0)
+offCenter.Position = UDim2.new(0.5, -1, 0, 0)
+offCenter.BackgroundColor3 = Color3.fromRGB(160, 160, 160)
+offCenter.BorderSizePixel = 0
+
+local offLabel = Instance.new("TextLabel", offTrack)
+offLabel.Size = UDim2.new(1, 0, 1, 0)
+offLabel.BackgroundTransparency = 1
+offLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+offLabel.Font = Enum.Font.SourceSansBold
+offLabel.TextSize = 13
+
+-- 싱크할 플레이어 목록
+local syncList = Instance.new("ScrollingFrame", syncPage)
+syncList.Size = UDim2.new(1, 0, 1, -110)
+syncList.Position = UDim2.new(0, 0, 0, 76)
+syncList.BackgroundTransparency = 1
+syncList.BorderSizePixel = 0
+syncList.CanvasSize = UDim2.new(0, 0, 0, 0)
+syncList.ScrollBarThickness = 5
+
+local syncListLayout = Instance.new("UIListLayout", syncList)
+syncListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+syncListLayout.Padding = UDim.new(0, 4)
+
+table.insert(conns, syncListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    syncList.CanvasSize = UDim2.new(0, 0, 0, syncListLayout.AbsoluteContentSize.Y + 10)
+end))
+
+local unsyncBtn = Instance.new("TextButton", syncPage)
+unsyncBtn.Size = UDim2.new(1, 0, 0, 28)
+unsyncBtn.Position = UDim2.new(0, 0, 1, -28)
+unsyncBtn.BackgroundColor3 = Color3.fromRGB(90, 40, 40)
+unsyncBtn.BorderSizePixel = 0
+unsyncBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+unsyncBtn.Text = "✖ 싱크 해제"
+unsyncBtn.Font = Enum.Font.SourceSansBold
+unsyncBtn.TextSize = 12
 
 local stopBtn = Instance.new("TextButton", panel)
 stopBtn.Size = UDim2.new(0.5, -8, 0, 28)
@@ -161,6 +244,8 @@ end
 -- 이모트 재생
 ---------------------------------------------------------------
 local currentTrack = nil
+local stopSync = function() end         -- 아래 싱크 기능에서 채워짐
+local refreshSyncList = function() end  -- 아래 싱크 기능에서 채워짐
 
 local function stopMotion()
     if currentTrack then
@@ -183,6 +268,7 @@ local function playEmote(assetId, name)
         return
     end
 
+    stopSync() -- 직접 이모트를 고르면 싱크는 해제
     stopMotion()
     local ids = resolveAnimIds(assetId, true)
 
@@ -380,6 +466,10 @@ local mode = "emote" -- "emote" | "pack"
 local function refreshTabs()
     emoteTab.BackgroundColor3 = mode == "emote" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
     packTab.BackgroundColor3 = mode == "pack" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
+    syncTab.BackgroundColor3 = mode == "sync" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
+    scroll.Visible = mode ~= "sync"
+    syncPage.Visible = mode == "sync"
+    searchBox.PlaceholderText = mode == "sync" and "플레이어 검색 (이름 입력)..." or "모션 검색 (이름 또는 ID)..."
 end
 refreshTabs()
 
@@ -413,6 +503,7 @@ end
 local searching = false
 
 local function doSearch()
+    if mode == "sync" then refreshSyncList() return end
     if searching then return end
     local keyword = searchBox.Text
     if keyword == "" then
@@ -483,11 +574,333 @@ table.insert(conns, searchBox.FocusLost:Connect(function(enterPressed)
 end))
 
 table.insert(conns, stopBtn.Activated:Connect(function()
+    stopSync()
     stopMotion()
     setStatus("이모트 정지됨")
 end))
 
 table.insert(conns, restoreBtn.Activated:Connect(restoreDefault))
+
+---------------------------------------------------------------
+-- 춤 싱크: 다른 플레이어가 추는 춤을 같은 지점부터 따라 추기
+---------------------------------------------------------------
+local SyncUIS = game:GetService("UserInputService")
+local MPS = game:GetService("MarketplaceService")
+
+local SYNC_INTERVAL = 0.5     -- 몇 초마다 상대와 비교해서 다시 맞출지
+local SYNC_TOLERANCE = 0.05   -- 이 시간(초)보다 많이 어긋났을 때만 다시 맞춤
+local OFFSET_MIN, OFFSET_MAX, OFFSET_STEP = -0.5, 0.5, 0.01
+
+-- 걷기/달리기 같은 기본 동작은 따라 하지 않음 (Animate 스크립트의 폴더 이름)
+local MOVE_FOLDERS = {
+    idle = true, walk = true, run = true, jump = true, fall = true, climb = true,
+    swim = true, swimidle = true, sit = true, toolnone = true, toolslash = true, toollunge = true,
+}
+
+local syncTarget = nil      -- 따라 출 플레이어
+local syncOffset = 0        -- 시간 보정(초), +면 내 춤을 앞당김
+local syncAnimId = nil      -- 지금 따라 추는 춤의 AnimationId
+local syncAnimator = nil    -- 그 춤을 불러온 내 Animator (리스폰 감지용)
+local syncFailId = nil      -- 이 게임에서 재생이 막힌 춤
+local lastCompare = 0
+local animNames = {}        -- [숫자 ID] = 춤 이름
+
+local updateNowLabel
+
+local function animName(animId)
+    local id = tonumber(string.match(animId or "", "%d+"))
+    if not id then return "알 수 없음" end
+    if animNames[id] then return animNames[id] end
+    animNames[id] = "ID " .. id
+    task.spawn(function()
+        local ok, info = pcall(function()
+            return MPS:GetProductInfo(id, Enum.InfoType.Asset)
+        end)
+        if ok and info and info.Name and info.Name ~= "" then
+            animNames[id] = info.Name
+            updateNowLabel()
+        end
+    end)
+    return animNames[id]
+end
+
+updateNowLabel = function()
+    if not syncTarget then
+        nowLabel.Text = "싱크 대상: 없음 (아래에서 선택)\n춤: -"
+        return
+    end
+    local dance
+    if syncFailId then
+        dance = animName(syncFailId) .. " (이 게임에서 재생 불가)"
+    elseif syncAnimId then
+        dance = animName(syncAnimId)
+    else
+        dance = "대기 중 (상대가 춤을 추지 않음)"
+    end
+    nowLabel.Text = "싱크 대상: " .. syncTarget.DisplayName .. " (@" .. syncTarget.Name .. ")\n춤: " .. dance
+end
+
+-- 상대가 지금 추고 있는 춤 트랙 찾기
+local function findDanceTrack(plr)
+    local char = plr and plr.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local animator = hum and hum:FindFirstChildOfClass("Animator")
+    if not animator then return nil end
+
+    local skip = {}
+    local animate = char:FindFirstChild("Animate")
+    if animate then
+        for _, f in ipairs(animate:GetChildren()) do
+            if MOVE_FOLDERS[string.lower(f.Name)] then
+                for _, a in ipairs(f:GetDescendants()) do
+                    if a:IsA("Animation") then skip[a.AnimationId] = true end
+                end
+            end
+        end
+    end
+
+    local best, bestPri, bestW = nil, -math.huge, -1
+    for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+        local a = t.Animation
+        local id = a and a.AnimationId
+        if id and id ~= "" and not skip[id] and t.IsPlaying and t.Length > 0 then
+            -- Core(기본 동작용)는 가장 낮게 취급
+            local pri = (t.Priority == Enum.AnimationPriority.Core) and -1 or t.Priority.Value
+            local w = t.WeightCurrent
+            if pri > bestPri or (pri == bestPri and w > bestW) then
+                best, bestPri, bestW = t, pri, w
+            end
+        end
+    end
+    return best
+end
+
+-- 상대 재생 위치 + 보정값 = 내가 있어야 할 재생 위치
+local function desiredTime(src)
+    local len = src.Length
+    local t = src.TimePosition + syncOffset * src.Speed
+    if len <= 0 then return 0 end
+    if src.Looped then return t % len end
+    return math.clamp(t, 0, len - 0.01)
+end
+
+local function syncStep()
+    local target = syncTarget
+    local src = findDanceTrack(target)
+    local animator = getAnimator()
+
+    if not src or not animator then
+        if syncAnimId or syncFailId then
+            syncAnimId, syncAnimator, syncFailId = nil, nil, nil
+            stopMotion()
+            updateNowLabel()
+        end
+        return
+    end
+
+    local id = src.Animation.AnimationId
+    if id == syncFailId then return end
+    syncFailId = nil
+
+    local mine = currentTrack
+    if id ~= syncAnimId or syncAnimator ~= animator or not (mine and mine.IsPlaying) then
+        -- 새 춤 불러오기
+        stopMotion()
+        local ok, track = pcall(function()
+            local a = Instance.new("Animation")
+            a.AnimationId = id
+            return animator:LoadAnimation(a)
+        end)
+        if ok and track then
+            local waited = 0
+            while track.Length == 0 and waited < 2 do
+                task.wait(0.1)
+                waited += 0.1
+            end
+        end
+        if syncTarget ~= target then
+            if ok and track then pcall(function() track:Destroy() end) end
+            return
+        end
+        if not ok or not track or track.Length == 0 then
+            if ok and track then pcall(function() track:Destroy() end) end
+            syncAnimId, syncFailId = nil, id
+            updateNowLabel()
+            return
+        end
+        pcall(function()
+            track.Priority = Enum.AnimationPriority.Action4
+            track.Looped = src.Looped
+            track:Play(0.1)
+            track:AdjustSpeed(src.Speed)
+            track.TimePosition = desiredTime(src)
+        end)
+        currentTrack = track
+        syncAnimId, syncAnimator = id, animator
+        lastCompare = os.clock()
+        updateNowLabel()
+        return
+    end
+
+    -- 일정 간격으로 상대와 비교해서 다시 맞추기
+    if os.clock() - lastCompare < SYNC_INTERVAL then return end
+    lastCompare = os.clock()
+    pcall(function()
+        if math.abs(mine.Speed - src.Speed) > 0.01 then mine:AdjustSpeed(src.Speed) end
+        local want = desiredTime(src)
+        local d = want - mine.TimePosition
+        if src.Looped and src.Length > 0 then
+            d = (d + src.Length / 2) % src.Length - src.Length / 2
+        end
+        if math.abs(d) > SYNC_TOLERANCE * math.max(math.abs(src.Speed), 0.01) then
+            mine.TimePosition = want
+        end
+    end)
+end
+
+-- 시간 보정 슬라이더
+local function setOffset(v)
+    v = math.floor(v / OFFSET_STEP + 0.5) * OFFSET_STEP
+    v = math.clamp(math.floor(v * 100 + 0.5) / 100, OFFSET_MIN, OFFSET_MAX)
+    syncOffset = v
+    local half = (OFFSET_MAX - OFFSET_MIN)
+    if v >= 0 then
+        offFill.Position = UDim2.new(0.5, 0, 0, 0)
+        offFill.Size = UDim2.new(v / half, 0, 1, 0)
+    else
+        offFill.Position = UDim2.new(0.5 + v / half, 0, 0, 0)
+        offFill.Size = UDim2.new(-v / half, 0, 1, 0)
+    end
+    offLabel.Text = string.format("시간 보정 %+.2f초 (늦으면 +)", v)
+    lastCompare = 0 -- 바로 다시 맞춤
+end
+
+local function offsetFromInput(input)
+    local rel = math.clamp((input.Position.X - offTrack.AbsolutePosition.X) / offTrack.AbsoluteSize.X, 0, 1)
+    setOffset(OFFSET_MIN + rel * (OFFSET_MAX - OFFSET_MIN))
+end
+
+local offDrag
+table.insert(conns, offTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        offDrag = input
+        offsetFromInput(input)
+        local c
+        c = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                offDrag = nil
+                c:Disconnect()
+            end
+        end)
+    end
+end))
+table.insert(conns, SyncUIS.InputChanged:Connect(function(input)
+    if not offDrag then return end
+    if input == offDrag
+        or (offDrag.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement) then
+        offsetFromInput(input)
+    end
+end))
+setOffset(0)
+
+-- 플레이어 목록
+refreshSyncList = function()
+    for _, child in ipairs(syncList:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+    local searchText = string.lower(searchBox.Text)
+    local index = 1
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other ~= p and (searchText == ""
+            or string.find(string.lower(other.Name), searchText, 1, true)
+            or string.find(string.lower(other.DisplayName), searchText, 1, true)) then
+            local b = Instance.new("TextButton", syncList)
+            b.Size = UDim2.new(1, 0, 0, 30)
+            b.BorderSizePixel = 0
+            b.Font = Enum.Font.SourceSans
+            b.TextSize = 12
+            b.TextXAlignment = Enum.TextXAlignment.Left
+            b.TextTruncate = Enum.TextTruncate.AtEnd
+            b.LayoutOrder = index
+            if syncTarget == other then
+                b.Text = "🎵 [싱크 중] " .. other.DisplayName .. " (@" .. other.Name .. ")"
+                b.BackgroundColor3 = Color3.fromRGB(35, 85, 35)
+                b.TextColor3 = Color3.fromRGB(120, 255, 120)
+            else
+                b.Text = "👤 " .. other.DisplayName .. " (@" .. other.Name .. ")"
+                b.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+                b.TextColor3 = Color3.fromRGB(255, 255, 255)
+            end
+            b.Activated:Connect(function()
+                if syncTarget == other then
+                    stopSync()
+                    setStatus("싱크 해제됨")
+                    return
+                end
+                stopSync()
+                syncTarget = other
+                lastCompare = 0
+                updateNowLabel()
+                refreshSyncList()
+                setStatus("싱크 시작: " .. other.DisplayName)
+            end)
+            index += 1
+        end
+    end
+end
+
+stopSync = function()
+    if not syncTarget and not syncAnimId then return end
+    syncTarget = nil
+    syncAnimId, syncAnimator, syncFailId = nil, nil, nil
+    stopMotion()
+    updateNowLabel()
+    refreshSyncList()
+end
+
+table.insert(conns, unsyncBtn.Activated:Connect(function()
+    stopSync()
+    setStatus("싱크 해제됨")
+end))
+
+table.insert(conns, syncTab.Activated:Connect(function()
+    mode = "sync"
+    refreshTabs()
+    clearResults()
+    refreshSyncList()
+    setStatus("싱크: 따라 출 사람을 고르세요 (위 칸에 이름 검색)")
+end))
+
+table.insert(conns, searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    if mode == "sync" then refreshSyncList() end
+end))
+
+table.insert(conns, Players.PlayerAdded:Connect(function()
+    if mode == "sync" then refreshSyncList() end
+end))
+
+table.insert(conns, Players.PlayerRemoving:Connect(function(plr)
+    if plr == syncTarget then
+        stopSync()
+        setStatus("싱크 대상이 나갔어요")
+    end
+    task.defer(function()
+        if mode == "sync" then refreshSyncList() end
+    end)
+end))
+
+local syncAlive = true
+task.spawn(function()
+    while syncAlive do
+        if syncTarget then
+            local ok, err = pcall(syncStep)
+            if not ok then warn("[MotionSearch] 싱크 오류: " .. tostring(err)) end
+        end
+        task.wait(0.1)
+    end
+end)
 
 ---------------------------------------------------------------
 -- 켜기/끄기
@@ -501,6 +914,8 @@ table.insert(conns, btn.Activated:Connect(function()
 end))
 
 env.MC_MotionSearch_Cleanup = function()
+    syncAlive = false
+    stopSync()
     stopMotion()
     for _, c in ipairs(conns) do c:Disconnect() end
     gui:Destroy()
