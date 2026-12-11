@@ -11,7 +11,7 @@ local conns = {}
 
 -- 설정
 local BTN_X = 20        -- 버튼의 왼쪽 여백
-local BTN_BOTTOM = 60   -- 화면 아래에서 버튼까지의 거리 (연속배트 버튼 한 칸 아래)
+local BTN_BOTTOM = 160   -- 화면 아래에서 버튼까지의 거리 (연속배트 버튼 한 칸 아래)
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MultiControl_Drop"

@@ -17,9 +17,9 @@ gui.Name = "MultiControl_Respawn"
 gui.ResetOnSpawn = false
 gui.Parent = parent
 
--- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → 리스폰고정 190 → 자동채팅 240 → 잠수방지 290 → 모션검색 340)
+-- 위치: 왼쪽 줄 (아래에서 드롭 160 → 연속배트 210 → 핑 → 리스폰고정 290 → 자동채팅 340 → 잠수방지 390 → 모션검색 440)
 local BTN_X = 20
-local BTN_BOTTOM = 190
+local BTN_BOTTOM = 290
 local btn = Instance.new("TextButton", gui)
 btn.Size = UDim2.new(0, 140, 0, 40)
 btn.Position = UDim2.new(0, BTN_X, 1, -BTN_BOTTOM)
