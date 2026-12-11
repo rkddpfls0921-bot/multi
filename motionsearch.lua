@@ -244,6 +244,7 @@ end
 -- 이모트 재생
 ---------------------------------------------------------------
 local currentTrack = nil
+local lastEmoteId, lastEmoteName = nil, nil -- 계속 유지할 이모트 (아래 유지 기능에서 사용)
 local stopSync = function() end         -- 아래 싱크 기능에서 채워짐
 local refreshSyncList = function() end  -- 아래 싱크 기능에서 채워짐
 
@@ -269,6 +270,7 @@ local function playEmote(assetId, name)
     end
 
     stopSync() -- 직접 이모트를 고르면 싱크는 해제
+    lastEmoteId = nil
     stopMotion()
     local ids = resolveAnimIds(assetId, true)
 
@@ -291,6 +293,7 @@ local function playEmote(assetId, name)
                     track:Play(0.15)
                 end)
                 currentTrack = track
+                lastEmoteId, lastEmoteName = animId, name
                 setStatus("재생 중: " .. name)
                 busy = false
                 return
@@ -459,6 +462,77 @@ table.insert(conns, p.CharacterAdded:Connect(function(char)
 end))
 
 ---------------------------------------------------------------
+-- 모션검색으로 재생한 이모트 계속 유지
+--  * 리스폰하면 새 캐릭터에 다시 재생
+--  * 게임이 중간에 멈춰도 다시 재생
+-- "■ 이모트 정지"를 누르거나 싱크를 시작하면 유지도 끝남
+---------------------------------------------------------------
+local emoteAlive = true
+local lastSpawn = 0 -- 리스폰 직후에는 되살리기를 잠깐 미룸 (고정 기능과 겹쳐 두 번 재생되는 것 방지)
+
+local function findPlaying(animator, id)
+    for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+        if t.Animation and t.Animation.AnimationId == id then return t end
+    end
+    return nil
+end
+
+local function replayEmote(animator, id, name)
+    -- 고정 기능이 이미 같은 모션을 되살렸으면 그걸 그대로 사용 (두 번 겹쳐 재생해서 뭉개지는 것 방지)
+    local existing = findPlaying(animator, id)
+    if existing then
+        currentTrack = existing
+        return true
+    end
+    local ok, track = pcall(function()
+        local a = Instance.new("Animation")
+        a.AnimationId = id
+        return animator:LoadAnimation(a)
+    end)
+    if not ok or not track then return false end
+    pcall(function()
+        track.Priority = Enum.AnimationPriority.Action4
+        track.Looped = true
+        track:Play(0.15)
+    end)
+    currentTrack = track
+    setStatus("재생 유지: " .. name)
+    return true
+end
+
+table.insert(conns, p.CharacterAdded:Connect(function(char)
+    lastSpawn = os.clock()
+    if not lastEmoteId then return end
+    local id, name = lastEmoteId, lastEmoteName
+    task.spawn(function()
+        local hum = char:WaitForChild("Humanoid", 10)
+        local animator = hum and hum:WaitForChild("Animator", 10)
+        if not animator then return end
+        local t0 = os.clock()
+        while not char:IsDescendantOf(workspace) and os.clock() - t0 < 10 do task.wait(0.1) end
+        task.wait(0.8) -- 기본 동작이 먼저 자리 잡도록 잠깐 대기
+        if lastEmoteId ~= id or p.Character ~= char then return end
+        replayEmote(animator, id, name)
+    end)
+end))
+
+-- 게임이 이모트를 멈춰 버린 경우 다시 재생 (0.5초마다 확인)
+task.spawn(function()
+    while emoteAlive do
+        if lastEmoteId and not busy and os.clock() - lastSpawn > 1.5 then
+            local animator = getAnimator()
+            local hum = animator and animator.Parent
+            if animator and hum and hum.Health > 0 and p.Character and p.Character:IsDescendantOf(workspace) then
+                if not (currentTrack and currentTrack.IsPlaying) and not findPlaying(animator, lastEmoteId) then
+                    replayEmote(animator, lastEmoteId, lastEmoteName)
+                end
+            end
+        end
+        task.wait(0.5)
+    end
+end)
+
+---------------------------------------------------------------
 -- 마켓플레이스 검색
 ---------------------------------------------------------------
 local mode = "emote" -- "emote" | "pack"
@@ -574,6 +648,7 @@ table.insert(conns, searchBox.FocusLost:Connect(function(enterPressed)
 end))
 
 table.insert(conns, stopBtn.Activated:Connect(function()
+    lastEmoteId = nil
     stopSync()
     stopMotion()
     setStatus("이모트 정지됨")
@@ -840,6 +915,7 @@ refreshSyncList = function()
                     return
                 end
                 stopSync()
+                lastEmoteId = nil -- 싱크를 시작하면 이모트 유지는 끝냄
                 syncTarget = other
                 lastCompare = 0
                 updateNowLabel()
@@ -915,6 +991,8 @@ end))
 
 env.MC_MotionSearch_Cleanup = function()
     syncAlive = false
+    emoteAlive = false
+    lastEmoteId = nil
     stopSync()
     stopMotion()
     for _, c in ipairs(conns) do c:Disconnect() end

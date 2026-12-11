@@ -246,11 +246,19 @@ local function rebindHold(newAnim)
                 local newHeld = {}
                 for _, h in ipairs(saved) do
                     if h.animId and h.animId ~= "" then
-                        local ok, nt = pcall(function()
-                            local a = Instance.new("Animation")
-                            a.AnimationId = h.animId
-                            return newAnim:LoadAnimation(a)
-                        end)
+                        -- 모션검색이 이미 같은 모션을 다시 틀었으면 그걸 사용 (두 번 겹쳐 재생 방지)
+                        local existing
+                        for _, pt in ipairs(newAnim:GetPlayingAnimationTracks()) do
+                            if pt.Animation and pt.Animation.AnimationId == h.animId then existing = pt break end
+                        end
+                        local ok, nt = true, existing
+                        if not existing then
+                            ok, nt = pcall(function()
+                                local a = Instance.new("Animation")
+                                a.AnimationId = h.animId
+                                return newAnim:LoadAnimation(a)
+                            end)
+                        end
                         if ok and nt then
                             pcall(function()
                                 nt.Priority = Enum.AnimationPriority.Action4
