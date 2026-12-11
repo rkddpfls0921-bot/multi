@@ -9,7 +9,7 @@ if env.MC_AntiAfk_Cleanup then pcall(env.MC_AntiAfk_Cleanup) end
 local parent = (gethui and gethui()) or p:WaitForChild("PlayerGui")
 local conns = {}
 
--- 위치: 왼쪽 줄 (아래에서 드롭 160 → 연속배트 210 → 핑 → 리스폰고정 290 → 자동채팅 340 → 잠수방지 390 → 모션검색 440)
+-- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → (빈칸) → 리스폰고정 290 → 자동채팅 340 → 잠수방지 390 → 모션검색 440)
 local BTN_X = 20
 local BTN_BOTTOM = 390
 

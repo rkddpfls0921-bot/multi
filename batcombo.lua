@@ -13,7 +13,7 @@ local conns = {}
 
 -- 설정
 local BTN_X = 20              -- 버튼의 왼쪽 여백
-local BTN_BOTTOM = 210        -- 화면 아래에서 버튼까지의 거리 (기존 버튼 한 칸 위)
+local BTN_BOTTOM = 110        -- 화면 아래에서 버튼까지의 거리 (기존 버튼 한 칸 위)
 local HOLD_DELAY = 0.2        -- 이 시간(초) 이상 누르고 있어야 시작
 local SAME_FRAME = true       -- true: 들기+치기를 한 프레임에, false: 한 프레임씩 나눠서
 local RATE_MIN, RATE_MAX = 1, 40

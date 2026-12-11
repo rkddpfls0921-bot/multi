@@ -170,20 +170,48 @@ local function stopHold()
     setHoldUI(false)
 end
 
+-- 걷기/가만히 서 있기 같은 기본 동작은 고정하지 않음
+-- (같이 고정하면 춤과 같은 우선순위로 섞여서 춤이 뭉개짐)
+local MOVE_FOLDERS = {
+    idle = true, walk = true, run = true, jump = true, fall = true, climb = true,
+    swim = true, swimidle = true, sit = true, toolnone = true, toolslash = true, toollunge = true,
+}
+
+local function movementAnimIds()
+    local set = {}
+    local c = p.Character
+    local animate = c and c:FindFirstChild("Animate")
+    if animate then
+        for _, f in ipairs(animate:GetChildren()) do
+            if MOVE_FOLDERS[string.lower(f.Name)] then
+                for _, a in ipairs(f:GetDescendants()) do
+                    if a:IsA("Animation") then set[a.AnimationId] = true end
+                end
+            end
+        end
+    end
+    return set
+end
+
 local function startHold()
     local anim = getAnimator()
     if not anim then return false end
     table.clear(held)
+    local skip = movementAnimIds()
     for _, t in ipairs(anim:GetPlayingAnimationTracks()) do
         local animObj = t.Animation
-        table.insert(held, {
-            track = t,
-            animId = animObj and animObj.AnimationId or nil, -- 리스폰 후 새 캐릭터에 다시 재생할 때 사용
-            weight = t.WeightTarget,
-            prio = t.Priority,
-            time = t.TimePosition,
-            replayed = false,
-        })
+        local id = animObj and animObj.AnimationId or nil
+        -- 기본 동작이거나 이미 꺼지는 중인 모션(무게 0으로 가는 중)은 제외
+        if not (id and skip[id]) and t.WeightTarget > 0.01 then
+            table.insert(held, {
+                track = t,
+                animId = id, -- 리스폰 후 새 캐릭터에 다시 재생할 때 사용
+                weight = t.WeightTarget,
+                prio = t.Priority,
+                time = t.TimePosition,
+                replayed = false,
+            })
+        end
     end
     holdAnimator = anim
     holdOn = true
