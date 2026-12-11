@@ -14,6 +14,9 @@ local files = {
     "fling.lua",
     "BringHitbox.lua",
     "motionsearch.lua",
+    "autochat.lua",    -- 자동채팅
+    "antiafk.lua",     -- 잠수방지
+    "respawn.lua",     -- 리스폰고정
 }
 
 for _, name in ipairs(files) do
