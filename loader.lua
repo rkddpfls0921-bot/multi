@@ -1,6 +1,28 @@
 -- 스크립트 파일들을 올려 둔 주소 (아이디/저장소 이름을 본인 것으로 바꾸세요)
 local BASE = "https://raw.githubusercontent.com/rkddpfls0921-bot/multi/main/"
 
+-- 모바일 UI 크기 (1 = 원래 크기, 0.75 = 75%) : 바꾸려면 이 숫자만 수정
+local UI_SCALE = 0.75
+
+-- 모든 MultiControl 화면에 같은 크기 배율을 적용 (버튼/슬라이더/창이 각자 붙어 있는 화면 가장자리 기준으로 같이 작아짐)
+do
+    local env = (getgenv and getgenv()) or {}
+    if env.MC_UIScale_Conn then pcall(function() env.MC_UIScale_Conn:Disconnect() end) end
+    local Players = game:GetService("Players")
+    local p = Players.LocalPlayer
+    while not p do task.wait() p = Players.LocalPlayer end
+    local container = (gethui and gethui()) or p:WaitForChild("PlayerGui")
+
+    local function applyScale(g)
+        if g:IsA("ScreenGui") and string.sub(g.Name, 1, 13) == "MultiControl_" then
+            local s = g:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", g)
+            s.Scale = UI_SCALE
+        end
+    end
+    for _, g in ipairs(container:GetChildren()) do applyScale(g) end
+    env.MC_UIScale_Conn = container.ChildAdded:Connect(applyScale)
+end
+
 local files = {
     "motion.lua",      -- 모션가속 + 모션고정
     "fly.lua",         -- 플라잉
