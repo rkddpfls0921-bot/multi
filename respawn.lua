@@ -17,12 +17,10 @@ gui.Name = "MultiControl_Respawn"
 gui.ResetOnSpawn = false
 gui.Parent = parent
 
--- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → (빈칸, 이동 조이스틱 자리) → 리스폰고정 440 → 자동채팅 490 → 잠수방지 540 → 모션검색 590)
-local BTN_X = 20
-local BTN_BOTTOM = 440
+-- 위치: 오른쪽 줄 맨 아래 (공중걷기 아래 칸)
 local btn = Instance.new("TextButton", gui)
 btn.Size = UDim2.new(0, 140, 0, 40)
-btn.Position = UDim2.new(0, BTN_X, 1, -BTN_BOTTOM)
+btn.Position = UDim2.new(1, -160, 0, 520)
 btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 btn.Text = "리스폰고정 : OFF"
