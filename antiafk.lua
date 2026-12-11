@@ -9,9 +9,9 @@ if env.MC_AntiAfk_Cleanup then pcall(env.MC_AntiAfk_Cleanup) end
 local parent = (gethui and gethui()) or p:WaitForChild("PlayerGui")
 local conns = {}
 
--- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → (빈칸) → 리스폰고정 290 → 자동채팅 340 → 잠수방지 390 → 모션검색 440)
+-- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → (빈칸, 이동 조이스틱 자리) → 리스폰고정 440 → 자동채팅 490 → 잠수방지 540 → 모션검색 590)
 local BTN_X = 20
-local BTN_BOTTOM = 390
+local BTN_BOTTOM = 540
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MultiControl_AntiAfk"

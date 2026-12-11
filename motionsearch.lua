@@ -18,7 +18,7 @@ gui.Parent = parent
 ---------------------------------------------------------------
 local btn = Instance.new("TextButton", gui)
 btn.Size = UDim2.new(0, 140, 0, 40)
-btn.Position = UDim2.new(0, 20, 1, -440) -- 왼쪽 줄 맨 위 (잠수방지 위 칸)
+btn.Position = UDim2.new(0, 20, 1, -590) -- 왼쪽 줄 맨 위 (잠수방지 위 칸)
 btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 btn.Text = "모션검색 : OFF"

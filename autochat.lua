@@ -14,10 +14,10 @@ local conns = {}
 local INTERVAL = 60                          -- 몇 초마다 한 줄씩 보낼지
 local SAVE_FILE = "MultiControl_AutoChat.txt" -- 적어둔 채팅을 저장할 파일 (실행기가 지원할 때만)
 
--- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → (빈칸) → 리스폰고정 290 → 자동채팅 340 → 잠수방지 390 → 모션검색 440)
+-- 위치: 왼쪽 줄 (아래에서 드롭 60 → 연속배트 110 → 핑 → (빈칸, 이동 조이스틱 자리) → 리스폰고정 440 → 자동채팅 490 → 잠수방지 540 → 모션검색 590)
 local BTN_X = 20
-local BTN_BOTTOM = 340
-local PANEL_BOTTOM = 216                     -- 채팅 창 아래쪽 (연속배트 속도 슬라이더보다 위)
+local BTN_BOTTOM = 490
+local PANEL_BOTTOM = 366                     -- 채팅 창 아래쪽 (연속배트 속도 슬라이더보다 위)
 local PANEL_HEIGHT = 170
 
 local gui = Instance.new("ScreenGui")
