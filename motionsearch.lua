@@ -26,7 +26,7 @@ btn.Font = Enum.Font.SourceSansBold
 btn.TextSize = 13
 
 local panel = Instance.new("Frame", gui)
-panel.Size = UDim2.new(0, 260, 0, 360)
+panel.Size = UDim2.new(0, 280, 0, 360)
 panel.Position = UDim2.new(0, 170, 0.5, -180)
 panel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
 panel.BorderSizePixel = 0
@@ -54,33 +54,34 @@ searchBtn.Text = "🔍 검색"
 searchBtn.Font = Enum.Font.SourceSansBold
 searchBtn.TextSize = 12
 
--- 종류 탭: 이모트 / 모션팩 / 싱크
-local emoteTab = Instance.new("TextButton", panel)
-emoteTab.Size = UDim2.new(1/3, -6, 0, 24)
-emoteTab.Position = UDim2.new(0, 5, 0, 40)
-emoteTab.BorderSizePixel = 0
-emoteTab.TextColor3 = Color3.fromRGB(255, 255, 255)
-emoteTab.Text = "이모트"
-emoteTab.Font = Enum.Font.SourceSansBold
-emoteTab.TextSize = 12
+-- 종류 탭: 이모트 / 모션팩 / 즐겨찾기 / 싱크
+local tabBar = Instance.new("Frame", panel)
+tabBar.Size = UDim2.new(1, -10, 0, 24)
+tabBar.Position = UDim2.new(0, 5, 0, 40)
+tabBar.BackgroundTransparency = 1
 
-local packTab = Instance.new("TextButton", panel)
-packTab.Size = UDim2.new(1/3, -6, 0, 24)
-packTab.Position = UDim2.new(1/3, 2, 0, 40)
-packTab.BorderSizePixel = 0
-packTab.TextColor3 = Color3.fromRGB(255, 255, 255)
-packTab.Text = "모션팩"
-packTab.Font = Enum.Font.SourceSansBold
-packTab.TextSize = 12
+local tabLayout = Instance.new("UIListLayout", tabBar)
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabLayout.Padding = UDim.new(0, 4)
 
-local syncTab = Instance.new("TextButton", panel)
-syncTab.Size = UDim2.new(1/3, -6, 0, 24)
-syncTab.Position = UDim2.new(2/3, -1, 0, 40)
-syncTab.BorderSizePixel = 0
-syncTab.TextColor3 = Color3.fromRGB(255, 255, 255)
-syncTab.Text = "🎵 싱크"
-syncTab.Font = Enum.Font.SourceSansBold
-syncTab.TextSize = 12
+local function makeTab(text, order)
+    local t = Instance.new("TextButton", tabBar)
+    t.Size = UDim2.new(0.25, -3, 1, 0)
+    t.BorderSizePixel = 0
+    t.TextColor3 = Color3.fromRGB(255, 255, 255)
+    t.RichText = true
+    t.Text = text
+    t.Font = Enum.Font.SourceSansBold
+    t.TextSize = 12
+    t.LayoutOrder = order
+    return t
+end
+
+local emoteTab = makeTab("이모트", 1)
+local packTab = makeTab("모션팩", 2)
+local favTab = makeTab('<font color="#FFD200">★</font> 즐겨찾기', 3)
+local syncTab = makeTab("🎵 싱크", 4)
 
 local scroll = Instance.new("ScrollingFrame", panel)
 scroll.Size = UDim2.new(1, -10, 1, -140)
@@ -533,38 +534,101 @@ task.spawn(function()
 end)
 
 ---------------------------------------------------------------
--- 마켓플레이스 검색
+-- 즐겨찾기 (검색 결과 옆 별 버튼)
+--  * 실행기가 파일 저장을 지원하면 파일에 저장 (게임을 다시 켜도 유지)
+--  * 지원하지 않으면 이번 실행 동안만 유지
 ---------------------------------------------------------------
-local mode = "emote" -- "emote" | "pack"
+local HttpService = game:GetService("HttpService")
+local FAV_FILE = "MultiControl_MotionFavorites.json"
+local STAR_ON, STAR_OFF = "★", "☆"
+local STAR_COLOR = Color3.fromRGB(255, 210, 0) -- 노란색
+
+local favorites = {} -- { {kind = "emote" | "pack", id = "123", name = "..."} }, 최근에 추가한 것이 앞
+
+local function findFav(kind, id)
+    id = tostring(id)
+    for i, f in ipairs(favorites) do
+        if f.kind == kind and f.id == id then return i end
+    end
+    return nil
+end
+
+local function saveFavs()
+    env.MC_MotionFavorites = favorites
+    if writefile then
+        pcall(function() writefile(FAV_FILE, HttpService:JSONEncode(favorites)) end)
+    end
+end
+
+do
+    local loaded
+    if readfile and isfile then
+        pcall(function()
+            if isfile(FAV_FILE) then loaded = HttpService:JSONDecode(readfile(FAV_FILE)) end
+        end)
+    end
+    loaded = loaded or env.MC_MotionFavorites
+    if type(loaded) == "table" then
+        for _, f in ipairs(loaded) do
+            if type(f) == "table" and (f.kind == "emote" or f.kind == "pack") and f.id then
+                table.insert(favorites, { kind = f.kind, id = tostring(f.id), name = tostring(f.name or f.id) })
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------
+-- 마켓플레이스 검색 + 인기 추천
+---------------------------------------------------------------
+local mode = "emote" -- "emote" | "pack" | "fav" | "sync"
+local resultGen = 0  -- 목록을 새로 그릴 때마다 증가 (늦게 도착한 옛 결과가 섞이지 않게)
+local refreshFavList  -- 아래에서 채워짐
+
+local TAB_ON, TAB_OFF = Color3.fromRGB(30, 100, 30), Color3.fromRGB(50, 50, 50)
 
 local function refreshTabs()
-    emoteTab.BackgroundColor3 = mode == "emote" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
-    packTab.BackgroundColor3 = mode == "pack" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
-    syncTab.BackgroundColor3 = mode == "sync" and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(50, 50, 50)
+    emoteTab.BackgroundColor3 = mode == "emote" and TAB_ON or TAB_OFF
+    packTab.BackgroundColor3 = mode == "pack" and TAB_ON or TAB_OFF
+    favTab.BackgroundColor3 = mode == "fav" and TAB_ON or TAB_OFF
+    syncTab.BackgroundColor3 = mode == "sync" and TAB_ON or TAB_OFF
     scroll.Visible = mode ~= "sync"
     syncPage.Visible = mode == "sync"
-    searchBox.PlaceholderText = mode == "sync" and "플레이어 검색 (이름 입력)..." or "모션 검색 (이름 또는 ID)..."
+    if mode == "sync" then
+        searchBox.PlaceholderText = "플레이어 검색 (이름 입력)..."
+    elseif mode == "fav" then
+        searchBox.PlaceholderText = "즐겨찾기에서 찾기 (이름)..."
+    else
+        searchBox.PlaceholderText = "모션 검색 (이름 또는 ID)..."
+    end
 end
 refreshTabs()
 
 local function clearResults()
+    resultGen += 1
     for _, child in ipairs(scroll:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
+        if child:IsA("GuiObject") then child:Destroy() end
     end
 end
 
+-- 결과 한 줄: [▶ 이름 .......... ☆]
 local function addResult(index, id, name, resultMode)
-    local b = Instance.new("TextButton", scroll)
-    b.Size = UDim2.new(1, 0, 0, 30)
-    b.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-    b.BorderSizePixel = 0
+    id = tostring(id)
+    local row = Instance.new("Frame", scroll)
+    row.Size = UDim2.new(1, 0, 0, 30)
+    row.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    row.BorderSizePixel = 0
+    row.LayoutOrder = index
+
+    local b = Instance.new("TextButton", row)
+    b.Size = UDim2.new(1, -34, 1, 0)
+    b.BackgroundTransparency = 1
     b.TextColor3 = Color3.fromRGB(255, 255, 255)
     b.Text = (resultMode == "pack" and "📦 " or "▶ ") .. name
     b.Font = Enum.Font.SourceSans
     b.TextSize = 12
     b.TextXAlignment = Enum.TextXAlignment.Left
     b.TextTruncate = Enum.TextTruncate.AtEnd
-    b.LayoutOrder = index
+    Instance.new("UIPadding", b).PaddingLeft = UDim.new(0, 4)
     b.Activated:Connect(function()
         if resultMode == "pack" then
             task.spawn(applyPack, id, name)
@@ -572,71 +636,161 @@ local function addResult(index, id, name, resultMode)
             task.spawn(playEmote, id, name)
         end
     end)
+
+    local star = Instance.new("TextButton", row)
+    star.Size = UDim2.new(0, 30, 1, 0)
+    star.Position = UDim2.new(1, -32, 0, 0)
+    star.BackgroundTransparency = 1
+    star.TextColor3 = STAR_COLOR
+    star.Font = Enum.Font.SourceSansBold
+    star.TextSize = 20
+    star.Text = findFav(resultMode, id) and STAR_ON or STAR_OFF
+    star.Activated:Connect(function()
+        local i = findFav(resultMode, id)
+        if i then
+            table.remove(favorites, i)
+        else
+            table.insert(favorites, 1, { kind = resultMode, id = id, name = name })
+        end
+        saveFavs()
+        if mode == "fav" then
+            refreshFavList()
+        else
+            star.Text = i and STAR_OFF or STAR_ON
+        end
+        setStatus(i and ("즐겨찾기에서 뺐어요: " .. name) or ("★ 즐겨찾기에 추가했어요: " .. name))
+    end)
 end
 
-local searching = false
+-- 카탈로그 검색 (sortName: Enum.CatalogSortType 이름)
+local function catalogSearch(searchMode, keyword, sortName)
+    local AES = game:GetService("AvatarEditorService")
+    local params = CatalogSearchParams.new()
+    params.SearchKeyword = keyword
+    if searchMode == "pack" then
+        params.BundleTypes = { Enum.BundleType.Animations }
+    else
+        params.AssetTypes = { Enum.AvatarAssetType.EmoteAnimation }
+    end
+    params.SortType = Enum.CatalogSortType[sortName]
+    params.Limit = 30
+    return AES:SearchCatalog(params):GetCurrentPage()
+end
+
+local function showItems(items, searchMode)
+    for i, item in ipairs(items) do
+        addResult(i, tostring(item.Id), tostring(item.Name or item.Id), searchMode)
+    end
+end
+
+-- 검색어가 없을 때 보여 줄 인기 추천 (한 번 불러오면 저장해 두고 다시 씀)
+local recommendCache = {}
+
+local function fetchRecommended(searchMode)
+    if recommendCache[searchMode] then return recommendCache[searchMode] end
+    local tries = {
+        { "", "MostFavorited" },  -- 마켓플레이스 인기순 (즐겨찾기 많은 순)
+        { "", "Relevance" },
+        { searchMode == "pack" and "animation" or "dance", "Relevance" },
+    }
+    local lastErr = "결과 없음"
+    for _, t in ipairs(tries) do
+        local ok, items = pcall(catalogSearch, searchMode, t[1], t[2])
+        if ok and items and #items > 0 then
+            recommendCache[searchMode] = items
+            return items
+        end
+        if not ok then lastErr = items end
+    end
+    return nil, lastErr
+end
+
+local function showRecommended()
+    local searchMode = mode
+    if searchMode ~= "emote" and searchMode ~= "pack" then return end
+    local label = searchMode == "pack" and "모션팩" or "이모트"
+    clearResults()
+    local gen = resultGen
+    setStatus("인기 " .. label .. " 불러오는 중...")
+    local items, err = fetchRecommended(searchMode)
+    if gen ~= resultGen then return end -- 그 사이 다른 탭/검색으로 바뀜
+    if not items then
+        setStatus("추천 목록을 불러오지 못했어요: " .. tostring(err))
+        return
+    end
+    showItems(items, searchMode)
+    setStatus("🔥 인기 " .. label .. " " .. #items .. "개 - 눌러서 " .. (searchMode == "pack" and "적용" or "재생") .. ", ☆로 즐겨찾기")
+end
 
 local function doSearch()
     if mode == "sync" then refreshSyncList() return end
-    if searching then return end
+    if mode == "fav" then refreshFavList() return end
     local keyword = searchBox.Text
-    if keyword == "" then
-        setStatus("검색어를 입력하세요")
+    if keyword:match("^%s*$") then
+        showRecommended()
         return
     end
-    searching = true
-    clearResults()
     local searchMode = mode
+    clearResults()
+    local gen = resultGen
 
     -- 숫자만 입력하면 그 ID를 바로 목록에 추가
     if keyword:match("^%d+$") then
         addResult(1, keyword, "ID " .. keyword, searchMode)
         setStatus("ID 항목: 눌러서 적용하세요")
-        searching = false
         return
     end
 
     setStatus("검색 중...")
-    local ok, items = pcall(function()
-        local AES = game:GetService("AvatarEditorService")
-        local params = CatalogSearchParams.new()
-        params.SearchKeyword = keyword
-        if searchMode == "pack" then
-            params.BundleTypes = { Enum.BundleType.Animations }
-        else
-            params.AssetTypes = { Enum.AvatarAssetType.EmoteAnimation }
-        end
-        params.SortType = Enum.CatalogSortType.Relevance
-        params.Limit = 30
-        local pages = AES:SearchCatalog(params)
-        return pages:GetCurrentPage()
-    end)
+    local ok, items = pcall(catalogSearch, searchMode, keyword, "Relevance")
+    if gen ~= resultGen then return end
 
     if not ok then
         setStatus("검색 실패: " .. tostring(items))
     elseif not items or #items == 0 then
         setStatus("검색 결과가 없어요")
     else
-        for i, item in ipairs(items) do
-            addResult(i, tostring(item.Id), tostring(item.Name or item.Id), searchMode)
-        end
-        setStatus(#items .. "개 결과 - 눌러서 " .. (searchMode == "pack" and "적용" or "재생"))
+        showItems(items, searchMode)
+        setStatus(#items .. "개 결과 - 눌러서 " .. (searchMode == "pack" and "적용" or "재생") .. ", ☆로 즐겨찾기")
     end
-    searching = false
+end
+
+-- [즐겨찾기] 탭 목록 (위 칸에 적으면 이름으로 걸러 줌)
+refreshFavList = function()
+    clearResults()
+    local filter = string.lower(searchBox.Text)
+    local n = 0
+    for _, f in ipairs(favorites) do
+        if filter == "" or string.find(string.lower(f.name), filter, 1, true) then
+            n += 1
+            addResult(n, f.id, f.name, f.kind)
+        end
+    end
+    if #favorites == 0 then
+        setStatus("즐겨찾기가 비어 있어요 - 이모트/모션팩 목록에서 ☆를 누르세요")
+    elseif n == 0 then
+        setStatus("찾는 즐겨찾기가 없어요")
+    else
+        setStatus("★ 즐겨찾기 " .. n .. "개 - 눌러서 재생/적용, ★를 누르면 빠짐")
+    end
 end
 
 table.insert(conns, emoteTab.Activated:Connect(function()
     mode = "emote"
     refreshTabs()
-    clearResults()
-    setStatus("이모트 검색: 이름을 입력하세요")
+    task.spawn(doSearch) -- 검색어가 있으면 그걸로 검색, 없으면 인기 추천
 end))
 
 table.insert(conns, packTab.Activated:Connect(function()
     mode = "pack"
     refreshTabs()
-    clearResults()
-    setStatus("모션팩 검색: 이름을 입력하세요 (예: ninja)")
+    task.spawn(doSearch)
+end))
+
+table.insert(conns, favTab.Activated:Connect(function()
+    mode = "fav"
+    refreshTabs()
+    refreshFavList()
 end))
 
 table.insert(conns, searchBtn.Activated:Connect(function()
@@ -646,6 +800,16 @@ end))
 table.insert(conns, searchBox.FocusLost:Connect(function(enterPressed)
     if enterPressed then task.spawn(doSearch) end
 end))
+
+table.insert(conns, searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    if mode == "fav" then
+        refreshFavList()
+    elseif (mode == "emote" or mode == "pack") and searchBox.Text == "" then
+        task.spawn(showRecommended) -- 검색어를 지우면 다시 인기 추천
+    end
+end))
+
+task.spawn(showRecommended) -- 처음 열었을 때 바로 인기 이모트가 보이게
 
 table.insert(conns, stopBtn.Activated:Connect(function()
     lastEmoteId = nil
