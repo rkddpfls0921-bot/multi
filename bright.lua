@@ -184,6 +184,37 @@ local function mouseSens()
     return (ok and v) or 1
 end
 
+-- 이동 조이스틱/점프 버튼을 누른 터치인지 (그 터치는 카메라를 돌리지 않음)
+local CamGui = game:GetService("GuiService")
+local STICK_NAMES = { DynamicThumbstickFrame = true, ThumbstickFrame = true, JumpButton = true }
+
+local function inRect(q, a, sz)
+    return q.X >= a.X and q.X <= a.X + sz.X and q.Y >= a.Y and q.Y <= a.Y + sz.Y
+end
+
+local function onMoveControls(pos)
+    pos = Vector2.new(pos.X, pos.Y)
+    local pg = p:FindFirstChildOfClass("PlayerGui")
+    local tg = pg and pg:FindFirstChild("TouchGui")
+    if not tg then
+        -- 기본 조이스틱이 없는 게임: 화면 왼쪽 아래(조이스틱 자리)는 카메라로 안 씀
+        local cam = workspace.CurrentCamera
+        local vs = cam and cam.ViewportSize or Vector2.new(1000, 600)
+        return pos.X < vs.X * 0.4 and pos.Y > vs.Y * 0.4
+    end
+    local inset = CamGui:GetGuiInset()
+    for _, d in ipairs(tg:GetDescendants()) do
+        if STICK_NAMES[d.Name] and d:IsA("GuiObject") and d.Visible then
+            local a, sz = d.AbsolutePosition, d.AbsoluteSize
+            -- 화면 위쪽 여백(상단바) 기준이 달라도 맞도록 세 가지로 확인
+            if inRect(pos, a, sz) or inRect(pos - inset, a, sz) or inRect(pos + inset, a, sz) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function touchList()
     local t = {}
     for i in pairs(camTouches) do table.insert(t, i) end
@@ -195,6 +226,7 @@ table.insert(conns, CamUIS.InputBegan:Connect(function(input, gpe)
     if input.UserInputType == Enum.UserInputType.MouseButton2 then
         rmbDown = true
     elseif input.UserInputType == Enum.UserInputType.Touch then
+        if onMoveControls(input.Position) then return end
         camTouches[input] = true
         pinchDist = nil
     end
@@ -262,10 +294,24 @@ local function ownCamera(cam)
     local camPos = sp - rot.LookVector * own.zoom
 
     -- 벽 뒤로 카메라가 들어가지 않게
+    -- (로블록스 기본 카메라처럼 통과 가능한 파트, 투명한 파트, 다른 캐릭터, 이 스크립트들이 만든 파트는 무시)
+    local ignore = { p.Character }
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { p.Character }
-    local hit = workspace:Raycast(sp, camPos - sp, params)
+    local hit
+    for _ = 1, 10 do
+        params.FilterDescendantsInstances = ignore
+        hit = workspace:Raycast(sp, camPos - sp, params)
+        if not hit then break end
+        local part = hit.Instance
+        local model = part:FindFirstAncestorOfClass("Model")
+        local blocks = part.CanCollide and part.Transparency < 0.9
+            and string.sub(part.Name, 1, 3) ~= "MC_"
+            and not (model and model:FindFirstChildOfClass("Humanoid"))
+        if blocks then break end
+        table.insert(ignore, part)
+        hit = nil
+    end
     if hit then
         local back = sp - hit.Position
         camPos = hit.Position + (back.Magnitude > 0.01 and back.Unit * 0.3 or Vector3.zero)
