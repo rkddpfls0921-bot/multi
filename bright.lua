@@ -122,17 +122,19 @@ end
 -- 카메라 흔들림 제거
 --  1순위: 로블록스 기본 카메라가 위치를 계산한 "바로 그 순간"의 카메라를 기억해 두었다가,
 --         프레임 마지막에 그대로 되돌림 → 그 뒤에 게임이 넣은 흔들림(방향+위치)이 모두 사라짐
---  2순위(게임이 자기만의 카메라를 써서 1순위가 안 될 때): 카메라가 중심점(Focus)을 똑바로 보게 돌려 놓음
+--  2순위(게임이 자기만의 카메라를 써서 1순위가 안 될 때):
+--         게임 카메라 대신 흔들림 없는 카메라를 직접 계산해서 씀 (드래그로 돌리기, 휠/두 손가락으로 줌)
 local SHAKE_BIND = "MC_NoShake"
 local FRAME_BIND = "MC_NoShakeFrame"
 
 local frameNo = 0
 local cleanCF, cleanFrame = nil, -1
 local camModule, origUpdateRaw, hooked = nil, nil, false
+local own = { ready = false, yaw = 0, pitch = 0, zoom = 12 } -- 자체 카메라 상태 (2순위용)
 
 local function hookCamera()
     if hooked then return true end
-    local ok = pcall(function()
+    local ok, err = pcall(function()
         local ps = p:FindFirstChildOfClass("PlayerScripts")
         local pm = ps and ps:FindFirstChild("PlayerModule")
         local mod = pm and require(pm)
@@ -149,7 +151,7 @@ local function hookCamera()
         camModule = cams
     end)
     hooked = ok
-    if not ok then warn("[Bright] 기본 카메라를 찾지 못해 간단한 흔들림 제거만 사용해요") end
+    if not ok then warn("[Bright] 기본 카메라를 못 써서 자체 카메라로 흔들림을 없애요 (이유: " .. tostring(err) .. ")") end
     return ok
 end
 
@@ -159,6 +161,118 @@ local function unhookCamera()
     end
     camModule, origUpdateRaw, hooked = nil, nil, false
     cleanCF = nil
+    own.ready = false
+end
+
+---------------------------------------------------------------
+-- 자체 카메라 (2순위): 게임 카메라가 무엇을 하든 매 프레임 마지막에 이 카메라로 덮어씀
+---------------------------------------------------------------
+local CamUIS = game:GetService("UserInputService")
+local MOUSE_SENS = Vector2.new(0.002 * math.pi, 0.0015 * math.pi)    -- 로블록스 기본 카메라와 같은 감도
+local TOUCH_SENS = Vector2.new(0.00945 * math.pi, 0.003375 * math.pi)
+local PITCH_LIMIT = math.rad(80)
+
+local mouseRot, touchRot, wheel, pinchScale = Vector2.zero, Vector2.zero, 0, 1
+local rmbDown = false
+local camTouches = {}   -- 화면(버튼/조이스틱 말고)을 누른 터치들
+local pinchDist = nil
+
+local function mouseSens()
+    local ok, v = pcall(function()
+        return UserSettings():GetService("UserGameSettings").MouseSensitivity
+    end)
+    return (ok and v) or 1
+end
+
+local function touchList()
+    local t = {}
+    for i in pairs(camTouches) do table.insert(t, i) end
+    return t
+end
+
+table.insert(conns, CamUIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        rmbDown = true
+    elseif input.UserInputType == Enum.UserInputType.Touch then
+        camTouches[input] = true
+        pinchDist = nil
+    end
+end))
+
+table.insert(conns, CamUIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        rmbDown = false
+    elseif input.UserInputType == Enum.UserInputType.Touch then
+        camTouches[input] = nil
+        pinchDist = nil
+    end
+end))
+
+table.insert(conns, CamUIS.InputChanged:Connect(function(input, gpe)
+    local t = input.UserInputType
+    if t == Enum.UserInputType.MouseMovement then
+        if rmbDown or CamUIS.MouseBehavior ~= Enum.MouseBehavior.Default then
+            mouseRot += Vector2.new(input.Delta.X, input.Delta.Y)
+        end
+    elseif t == Enum.UserInputType.MouseWheel then
+        if not gpe then wheel += input.Position.Z end
+    elseif t == Enum.UserInputType.Touch and camTouches[input] then
+        local list = touchList()
+        if #list == 1 then
+            touchRot += Vector2.new(input.Delta.X, input.Delta.Y)
+        elseif #list >= 2 then
+            local d = (list[1].Position - list[2].Position).Magnitude
+            if pinchDist and d > 1 then pinchScale *= pinchDist / d end
+            pinchDist = d
+        end
+    end
+end))
+
+local function subjectPos()
+    local c = p.Character
+    local hrp = c and c:FindFirstChild("HumanoidRootPart")
+    return hrp and (hrp.Position + Vector3.new(0, 1.5, 0)) or nil
+end
+
+local function ownCamera(cam)
+    local sp = subjectPos()
+    if not sp then return end
+    local minZ = math.max(p.CameraMinZoomDistance, 0.5)
+    local maxZ = math.max(p.CameraMaxZoomDistance, minZ)
+
+    if not own.ready then
+        -- 켜는 순간의 카메라 각도/거리에서 이어서 시작
+        local look = cam.CFrame.LookVector
+        own.yaw = math.atan2(-look.X, -look.Z)
+        own.pitch = math.asin(math.clamp(look.Y, -1, 1))
+        own.zoom = (cam.CFrame.Position - sp).Magnitude
+        own.ready = true
+        mouseRot, touchRot, wheel, pinchScale = Vector2.zero, Vector2.zero, 0, 1
+    end
+
+    local ms = mouseSens()
+    own.yaw -= mouseRot.X * MOUSE_SENS.X * ms + touchRot.X * TOUCH_SENS.X
+    own.pitch = math.clamp(own.pitch - mouseRot.Y * MOUSE_SENS.Y * ms - touchRot.Y * TOUCH_SENS.Y, -PITCH_LIMIT, PITCH_LIMIT)
+    own.zoom = own.zoom * (0.85 ^ wheel) * pinchScale
+    own.zoom = math.clamp(own.zoom, minZ, maxZ)
+    mouseRot, touchRot, wheel, pinchScale = Vector2.zero, Vector2.zero, 0, 1
+
+    local rot = CFrame.Angles(0, own.yaw, 0) * CFrame.Angles(own.pitch, 0, 0)
+    local camPos = sp - rot.LookVector * own.zoom
+
+    -- 벽 뒤로 카메라가 들어가지 않게
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { p.Character }
+    local hit = workspace:Raycast(sp, camPos - sp, params)
+    if hit then
+        local back = sp - hit.Position
+        camPos = hit.Position + (back.Magnitude > 0.01 and back.Unit * 0.3 or Vector3.zero)
+    end
+
+    cam.CFrame = CFrame.new(camPos) * rot
+    cam.Focus = CFrame.new(sp)
 end
 
 local function fixShake()
@@ -167,7 +281,10 @@ local function fixShake()
     if not cam then return end
     -- 게임이 직접 움직이는 카메라(컷신 등)는 건드리지 않음
     local ct = cam.CameraType
-    if ct ~= Enum.CameraType.Custom and ct ~= Enum.CameraType.Follow then return end
+    if ct ~= Enum.CameraType.Custom and ct ~= Enum.CameraType.Follow then
+        own.ready = false -- 컷신이 끝나면 그때 카메라에서 다시 시작
+        return
+    end
     pcall(function()
         -- 캐릭터 카메라 위치를 흔드는 방식(CameraOffset)도 막음
         local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
@@ -178,17 +295,7 @@ local function fixShake()
             return
         end
 
-        local cf = cam.CFrame
-        local focus = cam.Focus.Position
-        if (focus - cf.Position).Magnitude >= 1 then
-            cam.CFrame = CFrame.lookAt(cf.Position, focus)
-        else
-            -- 1인칭(중심점과 너무 가까움): 옆으로 기울어진 것만 바로잡음
-            local look = cf.LookVector
-            if math.abs(look.Y) < 0.99 then
-                cam.CFrame = CFrame.lookAt(cf.Position, cf.Position + look)
-            end
-        end
+        ownCamera(cam)
     end)
 end
 
