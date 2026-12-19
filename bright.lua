@@ -176,7 +176,7 @@ local ZOOM_WHEEL = 1        -- 휠 한 칸
 local ZOOM_PINCH = 0.04     -- 두 손가락 벌리기/모으기 1픽셀
 local ZOOM_KEYS = 0.1       -- I/O 키 (프레임마다)
 local ZOOM_CURVE = 0.5      -- 멀리 있을수록 더 빨리 줌
-local ZOOM_SMOOTH = 4.5     -- 줌이 따라가는 빠르기 (로블록스 기본과 같음, 클수록 빠르고 덜 부드러움)
+local ZOOM_SMOOTH = 4.5     -- 줌이 따라가는 빠르기(초당 진동수, 로블록스 기본과 같음). 클수록 빠르고 덜 부드러움
 
 local mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
 local rmbDown = false
@@ -306,7 +306,7 @@ local function ownCamera(cam)
     local dt = math.min(now - own.t, 0.1)
     own.t = now
     if dt > 0 then
-        local w = ZOOM_SMOOTH
+        local w = ZOOM_SMOOTH * 2 * math.pi -- 진동수 → 각속도 (로블록스 기본 카메라와 같은 계산)
         local d = own.zoom - own.goal
         local e = math.exp(-w * dt)
         own.zoom = own.goal + (d + (own.vel + w * d) * dt) * e
