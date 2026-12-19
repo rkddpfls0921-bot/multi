@@ -26,6 +26,7 @@ btn.TextSize = 13
 local CLIMB_MARGIN = 2.5     -- 점프로 이만큼 넘게 올라가면 발판이 따라 올라감
 local DESCEND_SPEED = 5      -- 아래를 내려다볼 때 발판이 내려가는 속도 (낮을수록 느림)
 local DESCEND_LOOK = -0.9    -- 이 값보다 더 아래를 보면 하강 (-1 = 정수리에서 바로 아래)
+local SNAP_DOWN = 0.5        -- 발이 발판보다 이만큼 넘게 아래로 가면 (추적/순간이동 등) 발판을 바로 발밑으로 옮김
 
 local airOn = false
 local platform
@@ -74,6 +75,12 @@ table.insert(conns, rs.Stepped:Connect(function(_, dt)
         platformTop = feetY
     end
     if not platform or not platform.Parent then makePlatform() end
+
+    -- 다른 기능(플레이어추적 등)이 나를 발판보다 아래로 옮겼으면 발판을 그 자리 발밑으로 내림
+    -- (안 그러면 발판이 머리 위에 남아서 발판 밑에 갇히게 됨)
+    if feetY < platformTop - SNAP_DOWN then
+        platformTop = feetY
+    end
 
     local cam = workspace.CurrentCamera
     if cam and cam.CFrame.LookVector.Y < DESCEND_LOOK then
