@@ -183,11 +183,17 @@ local rmbDown = false
 local camTouches = {}   -- 화면(버튼/조이스틱 말고)을 누른 터치들
 local pinchDist = nil
 
+local sensCache, sensAt = 1, -math.huge
 local function mouseSens()
-    local ok, v = pcall(function()
-        return UserSettings():GetService("UserGameSettings").MouseSensitivity
-    end)
-    return (ok and v) or 1
+    local now = os.clock()
+    if now - sensAt > 1 then -- 설정 값은 1초에 한 번만 읽음
+        sensAt = now
+        local ok, v = pcall(function()
+            return UserSettings():GetService("UserGameSettings").MouseSensitivity
+        end)
+        sensCache = (ok and v) or 1
+    end
+    return sensCache
 end
 
 -- 이동 조이스틱/점프 버튼을 누른 터치인지 (그 터치는 카메라를 돌리지 않음)
@@ -278,6 +284,7 @@ local keyFrame = -1
 -- 몸 떨림 거르기 (One Euro 필터)
 -- 땅이 흔들리거나 물리 충돌로 캐릭터 몸이 떨리면, 카메라가 몸을 따라가다 화면 전체가 흔들림
 -- → 카메라가 따라가는 점만 부드럽게: 가만히 있을 땐 떨림을 강하게 거르고, 빨리 움직일 땐 바로 따라감
+local SMOOTH_BODY = false      -- 몸이 떨리는 게임에서만 true로 (켜면 달릴 때 카메라가 살짝 늦게 따라옴)
 local SMOOTH_MIN_CUTOFF = 1.0  -- 가만히 있을 때 거르는 정도 (낮을수록 더 부드럽지만 반응이 느림)
 local SMOOTH_BETA = 0.4        -- 빠르게 움직일수록 덜 거르는 정도 (클수록 달리기/점프를 바로 따라감)
 local SMOOTH_DCUTOFF = 1.0     -- 속도 계산을 부드럽게 하는 정도
@@ -315,11 +322,23 @@ local function filterPos(raw)
     return fPos
 end
 
+local castParams = RaycastParams.new()
+castParams.FilterType = Enum.RaycastFilterType.Exclude
+local passList, passChar, passAt = {}, nil, -math.huge
+
+-- 한 프레임에 두 번 불려도 계산은 한 번만 (두 번째는 계산해 둔 값을 다시 넣기만 함)
+local ownFrame, ownCF, ownFocus = -1, nil, nil
+
 local function ownCamera(cam)
+    if ownFrame == frameNo and ownCF then
+        cam.CFrame = ownCF
+        cam.Focus = ownFocus
+        return
+    end
     local raw = subjectPos()
     if not raw then return end
     if not own.ready then resetFilter() end
-    local sp = filterPos(raw)
+    local sp = SMOOTH_BODY and filterPos(raw) or raw
     local minZ = math.max(p.CameraMinZoomDistance, 0.5)
     local maxZ = math.max(p.CameraMaxZoomDistance, minZ)
 
@@ -362,13 +381,16 @@ local function ownCamera(cam)
 
     -- 벽 뒤로 카메라가 들어가지 않게
     -- (로블록스 기본 카메라처럼 통과 가능한 파트, 투명한 파트, 다른 캐릭터, 이 스크립트들이 만든 파트는 무시)
-    local ignore = { p.Character }
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
+    local tnow = os.clock()
+    if p.Character ~= passChar or tnow - passAt > 3 then
+        -- 3초마다(또는 리스폰하면) 목록을 새로 만듦 (파트가 바뀌는 경우 대비)
+        passChar, passAt = p.Character, tnow
+        passList = { p.Character }
+        castParams.FilterDescendantsInstances = passList
+    end
     local hit
-    for _ = 1, 10 do
-        params.FilterDescendantsInstances = ignore
-        hit = workspace:Raycast(sp, camPos - sp, params)
+    for _ = 1, 6 do
+        hit = workspace:Raycast(sp, camPos - sp, castParams)
         if not hit then break end
         local part = hit.Instance
         local model = part:FindFirstAncestorOfClass("Model")
@@ -376,7 +398,8 @@ local function ownCamera(cam)
             and string.sub(part.Name, 1, 3) ~= "MC_"
             and not (model and model:FindFirstChildOfClass("Humanoid"))
         if blocks then break end
-        table.insert(ignore, part)
+        table.insert(passList, part) -- 통과 가능한 파트: 다음 프레임부터는 아예 안 맞게
+        castParams.FilterDescendantsInstances = passList
         hit = nil
     end
     if hit then
@@ -384,8 +407,9 @@ local function ownCamera(cam)
         camPos = hit.Position + (back.Magnitude > 0.01 and back.Unit * 0.3 or Vector3.zero)
     end
 
-    cam.CFrame = CFrame.new(camPos) * rot
-    cam.Focus = CFrame.new(sp)
+    ownCF, ownFocus, ownFrame = CFrame.new(camPos) * rot, CFrame.new(sp), frameNo
+    cam.CFrame = ownCF
+    cam.Focus = ownFocus
 end
 
 local function fixShake()
