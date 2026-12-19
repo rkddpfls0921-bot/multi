@@ -107,6 +107,7 @@ table.insert(conns, p.CharacterAdded:Connect(trackCharacter))
 
 table.insert(conns, btn.Activated:Connect(function()
     flingOn = not flingOn
+    env.MC_FlingActive = flingOn -- 넉백방지가 플링 중에는 쉬도록 알림
     btn.Text = flingOn and "플링 : ON" or "플링 : OFF"
     btn.BackgroundColor3 = flingOn and Color3.fromRGB(30, 100, 30) or Color3.fromRGB(45, 45, 45)
 
@@ -148,6 +149,7 @@ end))
 -- 전체 정리(Cleanup) 함수
 env.MC_Fling_Cleanup = function()
     flingOn = false
+    env.MC_FlingActive = false
     stopPhysics()
     for _, c in ipairs(conns) do c:Disconnect() end
     for _, c in ipairs(charConns) do c:Disconnect() end

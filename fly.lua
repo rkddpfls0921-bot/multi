@@ -96,6 +96,7 @@ local function clearBody()
 end
 
 local function applyFlyState()
+    env.MC_FlyActive = flyOn -- 넉백방지가 플라잉 중에는 쉬도록 알림
     local c = p.Character
     local hrp = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -104,9 +105,11 @@ local function applyFlyState()
     if flyOn then
         if hrp and hum then
             bv = Instance.new("BodyVelocity", hrp)
+            bv.Name = "MC_FlyVelocity"
             bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
             bv.Velocity = Vector3.zero
             bg = Instance.new("BodyGyro", hrp)
+            bg.Name = "MC_FlyGyro"
             bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
             bg.CFrame = hrp.CFrame
             hum.PlatformStand = true
