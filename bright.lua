@@ -120,9 +120,46 @@ local function restoreOverlays()
 end
 
 -- 카메라 흔들림 제거
--- 흔들림 효과는 보통 카메라 방향만 살짝살짝 비틀고, 카메라가 바라보는 중심점(Focus)은 그대로 둠
--- → 매 프레임 마지막에 카메라가 다시 중심점을 똑바로 보게 돌려 놓으면 흔들림이 사라짐
+--  1순위: 로블록스 기본 카메라가 위치를 계산한 "바로 그 순간"의 카메라를 기억해 두었다가,
+--         프레임 마지막에 그대로 되돌림 → 그 뒤에 게임이 넣은 흔들림(방향+위치)이 모두 사라짐
+--  2순위(게임이 자기만의 카메라를 써서 1순위가 안 될 때): 카메라가 중심점(Focus)을 똑바로 보게 돌려 놓음
 local SHAKE_BIND = "MC_NoShake"
+local FRAME_BIND = "MC_NoShakeFrame"
+
+local frameNo = 0
+local cleanCF, cleanFrame = nil, -1
+local camModule, origUpdateRaw, hooked = nil, nil, false
+
+local function hookCamera()
+    if hooked then return true end
+    local ok = pcall(function()
+        local ps = p:FindFirstChildOfClass("PlayerScripts")
+        local pm = ps and ps:FindFirstChild("PlayerModule")
+        local mod = pm and require(pm)
+        local cams = mod and mod.GetCameras and mod:GetCameras()
+        if type(cams) ~= "table" or type(cams.Update) ~= "function" then error("기본 카메라 없음") end
+        local original = cams.Update
+        origUpdateRaw = rawget(cams, "Update") -- 보통 nil (원래는 공용 함수를 씀)
+        rawset(cams, "Update", function(self, ...)
+            local r = table.pack(original(self, ...))
+            local cam = workspace.CurrentCamera
+            if cam then cleanCF, cleanFrame = cam.CFrame, frameNo end
+            return table.unpack(r, 1, r.n)
+        end)
+        camModule = cams
+    end)
+    hooked = ok
+    if not ok then warn("[Bright] 기본 카메라를 찾지 못해 간단한 흔들림 제거만 사용해요") end
+    return ok
+end
+
+local function unhookCamera()
+    if camModule then
+        pcall(function() rawset(camModule, "Update", origUpdateRaw) end)
+    end
+    camModule, origUpdateRaw, hooked = nil, nil, false
+    cleanCF = nil
+end
 
 local function fixShake()
     if not filterOn or not NO_SHAKE then return end
@@ -135,6 +172,11 @@ local function fixShake()
         -- 캐릭터 카메라 위치를 흔드는 방식(CameraOffset)도 막음
         local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
         if hum and hum.CameraOffset ~= Vector3.zero then hum.CameraOffset = Vector3.zero end
+
+        if hooked and cleanCF and cleanFrame == frameNo then
+            if cam.CFrame ~= cleanCF then cam.CFrame = cleanCF end
+            return
+        end
 
         local cf = cam.CFrame
         local focus = cam.Focus.Position
@@ -150,14 +192,20 @@ local function fixShake()
     end)
 end
 
-local function bindShake()
-    pcall(function() rs:UnbindFromRenderStep(SHAKE_BIND) end)
-    -- 게임의 흔들림 코드보다 늦게 실행되도록 가장 마지막 순서로 등록
-    rs:BindToRenderStep(SHAKE_BIND, Enum.RenderPriority.Last.Value + 100, fixShake)
-end
-
 local function unbindShake()
     pcall(function() rs:UnbindFromRenderStep(SHAKE_BIND) end)
+    pcall(function() rs:UnbindFromRenderStep(FRAME_BIND) end)
+    unhookCamera()
+end
+
+local function bindShake()
+    unbindShake()
+    if not NO_SHAKE then return end
+    hookCamera()
+    -- 프레임 시작 표시 (이번 프레임에 기억한 카메라인지 구분용)
+    rs:BindToRenderStep(FRAME_BIND, Enum.RenderPriority.First.Value, function() frameNo += 1 end)
+    -- 게임의 흔들림 코드보다 늦게 실행되도록 가장 마지막 순서로 등록
+    rs:BindToRenderStep(SHAKE_BIND, Enum.RenderPriority.Last.Value + 100, fixShake)
 end
 
 local function restore()
