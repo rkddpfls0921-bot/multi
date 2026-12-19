@@ -275,9 +275,51 @@ end
 
 local keyFrame = -1
 
+-- 몸 떨림 거르기 (One Euro 필터)
+-- 땅이 흔들리거나 물리 충돌로 캐릭터 몸이 떨리면, 카메라가 몸을 따라가다 화면 전체가 흔들림
+-- → 카메라가 따라가는 점만 부드럽게: 가만히 있을 땐 떨림을 강하게 거르고, 빨리 움직일 땐 바로 따라감
+local SMOOTH_MIN_CUTOFF = 1.0  -- 가만히 있을 때 거르는 정도 (낮을수록 더 부드럽지만 반응이 느림)
+local SMOOTH_BETA = 0.4        -- 빠르게 움직일수록 덜 거르는 정도 (클수록 달리기/점프를 바로 따라감)
+local SMOOTH_DCUTOFF = 1.0     -- 속도 계산을 부드럽게 하는 정도
+local TELEPORT_DIST = 20       -- 한 번에 이만큼 넘게 움직이면 순간이동으로 보고 바로 따라감
+
+local fPos, fRaw, fVel, fT = nil, nil, Vector3.zero, 0
+
+local function lowpassAlpha(cutoff, dt)
+    local tau = 1 / (2 * math.pi * cutoff)
+    return 1 / (1 + tau / dt)
+end
+
+local function resetFilter()
+    fPos, fRaw, fVel, fT = nil, nil, Vector3.zero, 0
+end
+
+local function filterPos(raw)
+    local now = os.clock()
+    if not fPos then
+        fPos, fRaw, fVel, fT = raw, raw, Vector3.zero, now
+        return raw
+    end
+    local dt = now - fT
+    if dt < 1e-4 then return fPos end -- 같은 프레임에 또 불림
+    fT = now
+    if dt > 0.5 or (raw - fPos).Magnitude > TELEPORT_DIST then
+        fPos, fRaw, fVel = raw, raw, Vector3.zero
+        return raw
+    end
+    local vel = (raw - fRaw) / dt
+    fRaw = raw
+    fVel = fVel:Lerp(vel, lowpassAlpha(SMOOTH_DCUTOFF, dt))
+    local cutoff = SMOOTH_MIN_CUTOFF + SMOOTH_BETA * fVel.Magnitude
+    fPos = fPos:Lerp(raw, lowpassAlpha(cutoff, dt))
+    return fPos
+end
+
 local function ownCamera(cam)
-    local sp = subjectPos()
-    if not sp then return end
+    local raw = subjectPos()
+    if not raw then return end
+    if not own.ready then resetFilter() end
+    local sp = filterPos(raw)
     local minZ = math.max(p.CameraMinZoomDistance, 0.5)
     local maxZ = math.max(p.CameraMaxZoomDistance, minZ)
 
