@@ -17,6 +17,8 @@ local SPIN_LIMIT = 6       -- 이보다 빨리 돌면(라디안/초) 회전을 �
 local MAX_REVERT = 30      -- 밀려난 거리가 이보다 작을 때만 원래 자리로 되돌림 (그 이상은 게임의 순간이동으로 봄)
 local REMOVE_FORCES = true -- 게임이 내 몸에 붙인 "밀어내는 힘" 오브젝트를 바로 지움
 local FIX_RAGDOLL = true   -- 넘어짐/래그돌/휘청거림을 막고 바로 세움
+-- 타는 아이템: 이름에 이 글자가 들어간 도구를 손에 들고 있으면 넉백방지가 잠깐 쉼 (소문자로 적기)
+local RIDE_ITEMS = { "carpet", "broom", "hoverboard", "skateboard", "surfboard" }
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MultiControl_AntiKnock"
@@ -76,7 +78,23 @@ local function getHum()
     return c and c:FindFirstChildOfClass("Humanoid")
 end
 
+-- 타는 아이템을 들고 있는지
+local function ridingItem(char)
+    if not char then return false end
+    for _, t in ipairs(char:GetChildren()) do
+        if t:IsA("Tool") then
+            local n = string.lower(t.Name)
+            for _, key in ipairs(RIDE_ITEMS) do
+                if string.find(n, key, 1, true) then return true end
+            end
+        end
+    end
+    return false
+end
+
 local function isForeignForce(o)
+    -- 손에 든 아이템 안에 있는 힘은 그 아이템 것이므로 건드리지 않음
+    if o:FindFirstAncestorOfClass("Tool") then return false end
     -- 이 스크립트 모음이 만든 것(MC_로 시작)은 건드리지 않음
     return FORCE_CLASSES[o.ClassName] and string.sub(o.Name, 1, 3) ~= "MC_"
 end
@@ -95,7 +113,10 @@ local function trackCharacter(char)
             motors[d] = true
         elseif on and REMOVE_FORCES and isForeignForce(d)
             and not env.MC_FlyActive and not env.MC_FlingActive then
-            task.defer(function() pcall(function() d:Destroy() end) end)
+            task.defer(function()
+                if ridingItem(p.Character) then return end -- 타는 아이템이 붙인 힘일 수 있음
+                pcall(function() d:Destroy() end)
+            end)
         end
     end))
     table.insert(charConns, char.DescendantRemoving:Connect(function(d)
@@ -146,6 +167,7 @@ local function guard(afterPhysics)
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if not hrp or not hum or hum.Health <= 0 then lastSafe = nil return end
     if hum.SeatPart then lastSafe = nil return end -- 의자/탈것에 탄 동안은 쉼
+    if ridingItem(c) then lastSafe = nil return end -- 카펫 같은 타는 아이템을 든 동안은 쉼
 
     local hit = false
     pcall(function()
