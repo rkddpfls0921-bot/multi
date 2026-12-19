@@ -130,7 +130,7 @@ local FRAME_BIND = "MC_NoShakeFrame"
 local frameNo = 0
 local cleanCF, cleanFrame = nil, -1
 local camModule, origUpdateRaw, hooked = nil, nil, false
-local own = { ready = false, yaw = 0, pitch = 0, zoom = 12 } -- 자체 카메라 상태 (2순위용)
+local own = { ready = false, yaw = 0, pitch = 0, zoom = 12, goal = 12, vel = 0, t = 0 } -- 자체 카메라 상태 (2순위용)
 
 local function hookCamera()
     if hooked then return true end
@@ -176,6 +176,7 @@ local ZOOM_WHEEL = 1        -- 휠 한 칸
 local ZOOM_PINCH = 0.04     -- 두 손가락 벌리기/모으기 1픽셀
 local ZOOM_KEYS = 0.1       -- I/O 키 (프레임마다)
 local ZOOM_CURVE = 0.5      -- 멀리 있을수록 더 빨리 줌
+local ZOOM_SMOOTH = 4.5     -- 줌이 따라가는 빠르기 (로블록스 기본과 같음, 클수록 빠르고 덜 부드러움)
 
 local mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
 local rmbDown = false
@@ -286,6 +287,7 @@ local function ownCamera(cam)
         own.yaw = math.atan2(-look.X, -look.Z)
         own.pitch = math.asin(math.clamp(look.Y, -1, 1))
         own.zoom = (cam.CFrame.Position - sp).Magnitude
+        own.goal, own.vel, own.t = own.zoom, 0, os.clock()
         own.ready = true
         mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
     end
@@ -298,7 +300,19 @@ local function ownCamera(cam)
         if CamUIS:IsKeyDown(Enum.KeyCode.I) then zoomAcc -= ZOOM_KEYS end
         if CamUIS:IsKeyDown(Enum.KeyCode.O) then zoomAcc += ZOOM_KEYS end
     end
-    own.zoom = math.clamp(own.zoom + zoomAcc * (1 + own.zoom * ZOOM_CURVE), minZ, maxZ)
+    -- 목표 거리만 바로 바꾸고, 실제 카메라 거리는 스프링처럼 부드럽게 따라감
+    own.goal = math.clamp(own.goal + zoomAcc * (1 + own.goal * ZOOM_CURVE), minZ, maxZ)
+    local now = os.clock()
+    local dt = math.min(now - own.t, 0.1)
+    own.t = now
+    if dt > 0 then
+        local w = ZOOM_SMOOTH
+        local d = own.zoom - own.goal
+        local e = math.exp(-w * dt)
+        own.zoom = own.goal + (d + (own.vel + w * d) * dt) * e
+        own.vel = (own.vel - (own.vel + w * d) * w * dt) * e
+    end
+    own.zoom = math.clamp(own.zoom, minZ, maxZ)
     mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
 
     local rot = CFrame.Angles(0, own.yaw, 0) * CFrame.Angles(own.pitch, 0, 0)
