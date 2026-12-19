@@ -171,8 +171,13 @@ local CamUIS = game:GetService("UserInputService")
 local MOUSE_SENS = Vector2.new(0.002 * math.pi, 0.0015 * math.pi)    -- 로블록스 기본 카메라와 같은 감도
 local TOUCH_SENS = Vector2.new(0.00945 * math.pi, 0.003375 * math.pi)
 local PITCH_LIMIT = math.rad(80)
+-- 줌 속도 (로블록스 기본 카메라와 같은 값)
+local ZOOM_WHEEL = 1        -- 휠 한 칸
+local ZOOM_PINCH = 0.04     -- 두 손가락 벌리기/모으기 1픽셀
+local ZOOM_KEYS = 0.1       -- I/O 키 (프레임마다)
+local ZOOM_CURVE = 0.5      -- 멀리 있을수록 더 빨리 줌
 
-local mouseRot, touchRot, wheel, pinchScale = Vector2.zero, Vector2.zero, 0, 1
+local mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
 local rmbDown = false
 local camTouches = {}   -- 화면(버튼/조이스틱 말고)을 누른 터치들
 local pinchDist = nil
@@ -248,14 +253,14 @@ table.insert(conns, CamUIS.InputChanged:Connect(function(input, gpe)
             mouseRot += Vector2.new(input.Delta.X, input.Delta.Y)
         end
     elseif t == Enum.UserInputType.MouseWheel then
-        if not gpe then wheel += input.Position.Z end
+        if not gpe then zoomAcc -= input.Position.Z * ZOOM_WHEEL end
     elseif t == Enum.UserInputType.Touch and camTouches[input] then
         local list = touchList()
         if #list == 1 then
             touchRot += Vector2.new(input.Delta.X, input.Delta.Y)
         elseif #list >= 2 then
             local d = (list[1].Position - list[2].Position).Magnitude
-            if pinchDist and d > 1 then pinchScale *= pinchDist / d end
+            if pinchDist then zoomAcc -= (d - pinchDist) * ZOOM_PINCH end
             pinchDist = d
         end
     end
@@ -266,6 +271,8 @@ local function subjectPos()
     local hrp = c and c:FindFirstChild("HumanoidRootPart")
     return hrp and (hrp.Position + Vector3.new(0, 1.5, 0)) or nil
 end
+
+local keyFrame = -1
 
 local function ownCamera(cam)
     local sp = subjectPos()
@@ -280,15 +287,19 @@ local function ownCamera(cam)
         own.pitch = math.asin(math.clamp(look.Y, -1, 1))
         own.zoom = (cam.CFrame.Position - sp).Magnitude
         own.ready = true
-        mouseRot, touchRot, wheel, pinchScale = Vector2.zero, Vector2.zero, 0, 1
+        mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
     end
 
     local ms = mouseSens()
     own.yaw -= mouseRot.X * MOUSE_SENS.X * ms + touchRot.X * TOUCH_SENS.X
     own.pitch = math.clamp(own.pitch - mouseRot.Y * MOUSE_SENS.Y * ms - touchRot.Y * TOUCH_SENS.Y, -PITCH_LIMIT, PITCH_LIMIT)
-    own.zoom = own.zoom * (0.85 ^ wheel) * pinchScale
-    own.zoom = math.clamp(own.zoom, minZ, maxZ)
-    mouseRot, touchRot, wheel, pinchScale = Vector2.zero, Vector2.zero, 0, 1
+    if keyFrame ~= frameNo and not CamUIS:GetFocusedTextBox() then -- 한 프레임에 한 번만
+        keyFrame = frameNo
+        if CamUIS:IsKeyDown(Enum.KeyCode.I) then zoomAcc -= ZOOM_KEYS end
+        if CamUIS:IsKeyDown(Enum.KeyCode.O) then zoomAcc += ZOOM_KEYS end
+    end
+    own.zoom = math.clamp(own.zoom + zoomAcc * (1 + own.zoom * ZOOM_CURVE), minZ, maxZ)
+    mouseRot, touchRot, zoomAcc = Vector2.zero, Vector2.zero, 0
 
     local rot = CFrame.Angles(0, own.yaw, 0) * CFrame.Angles(own.pitch, 0, 0)
     local camPos = sp - rot.LookVector * own.zoom
