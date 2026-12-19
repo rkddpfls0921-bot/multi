@@ -101,6 +101,10 @@ local camOffsetChanges, camOffsetMax = 0, 0
 local fovMin, fovMax, fovChanges = math.huge, -math.huge, 0
 local cfSignalCount = 0
 local subjects = {}
+-- 카메라 거리(카메라 ↔ 바라보는 점) 들락날락 측정
+local distMin, distMax, distFlips, distSum, distN, lastDist, lastDistDir = math.huge, -math.huge, 0, 0, 0, nil, 0
+local zoomLimitChanges = 0
+local hitCounts = {}   -- [파트] = 카메라 쪽으로 쏜 선에 걸린 횟수
 
 -- 흔들림 점수 (프레임 사이 변화가 들쭉날쭉한 정도)
 local lastFinal, lastRotVec, lastRelPos, lastRelVel
@@ -143,6 +147,9 @@ local function resetStats()
     fovMin, fovMax, fovChanges = math.huge, -math.huge, 0
     cfSignalCount = 0
     table.clear(subjects)
+    distMin, distMax, distFlips, distSum, distN, lastDist, lastDistDir = math.huge, -math.huge, 0, 0, 0, nil, 0
+    zoomLimitChanges = 0
+    table.clear(hitCounts)
     lastFinal, lastRotVec, lastRelPos, lastRelVel = nil, nil, nil, nil
     rotJitter, posJitter, rotMove, jitterN = 0, 0, 0, 0
     lastHrpPos, lastHrpVel, hrpJitter, hrpN = nil, nil, 0, 0
@@ -169,6 +176,21 @@ for i, st in ipairs(STAGES) do
             addDiff(trans[i], prev.cf, cf)
         end
         snap[i] = { frame = frameNo, cf = cf }
+        if STAGES[i].pri == CAMERA + 1 then
+            local d = (cf.Position - c.Focus.Position).Magnitude
+            distMin, distMax = math.min(distMin, d), math.max(distMax, d)
+            distSum += d
+            distN += 1
+            if lastDist then
+                local dd = d - lastDist
+                if math.abs(dd) > 0.05 then
+                    local dir = dd > 0 and 1 or -1
+                    if lastDistDir ~= 0 and dir ~= lastDistDir then distFlips += 1 end
+                    lastDistDir = dir
+                end
+            end
+            lastDist = d
+        end
     end)
 end
 
@@ -215,6 +237,23 @@ table.insert(conns, RunService.Heartbeat:Connect(function()
     end
     local fov = c.FieldOfView
     fovMin, fovMax = math.min(fovMin, fov), math.max(fovMax, fov)
+    pcall(function()
+        local focus = c.Focus.Position
+        local dir = c.CFrame.Position - focus
+        if dir.Magnitude > 0.01 then
+            dir = dir.Unit * math.max(p.CameraMaxZoomDistance, dir.Magnitude) -- 카메라 뒤쪽까지 (최대 줌 거리)
+            local ignore = { p.Character }
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            for _ = 1, 6 do
+                params.FilterDescendantsInstances = ignore
+                local hit = workspace:Raycast(focus, dir, params)
+                if not hit then break end
+                hitCounts[hit.Instance] = (hitCounts[hit.Instance] or 0) + 1
+                table.insert(ignore, hit.Instance)
+            end
+        end
+    end)
     local subj = c.CameraSubject
     local key = subj and (subj.ClassName .. " " .. subj:GetFullName()) or "없음"
     subjects[key] = (subjects[key] or 0) + 1
@@ -246,6 +285,12 @@ local function watchHum(char)
     end
 end
 watchHum(p.Character)
+table.insert(conns, p:GetPropertyChangedSignal("CameraMaxZoomDistance"):Connect(function()
+    if measuring then zoomLimitChanges += 1 end
+end))
+table.insert(conns, p:GetPropertyChangedSignal("CameraMinZoomDistance"):Connect(function()
+    if measuring then zoomLimitChanges += 1 end
+end))
 table.insert(conns, p.CharacterAdded:Connect(function(c) c:WaitForChild("Humanoid", 10) watchHum(c) end))
 
 ---------------------------------------------------------------
@@ -385,6 +430,26 @@ local function buildReport()
     table.insert(L, "  CameraOffset 변경: " .. camOffsetChanges .. "번 (최대 " .. fmt(camOffsetMax) .. ")")
     table.insert(L, "  시야각(FOV): " .. (fovMin < math.huge and (fmt(fovMin) .. " ~ " .. fmt(fovMax)) or "-") .. ", 변경 " .. fovChanges .. "번")
     table.insert(L, "")
+    table.insert(L, "[2-1] 카메라 거리 (카메라 ↔ 캐릭터 쪽 바라보는 점)")
+    table.insert(L, "  평균 " .. fmt(distN > 0 and distSum / distN or 0) .. " / 최소 " .. fmt(distMin < math.huge and distMin or 0)
+        .. " / 최대 " .. fmt(distMax > -math.huge and distMax or 0) .. " / 들락날락 " .. distFlips .. "번")
+    table.insert(L, "  줌 한도(최소/최대) 변경: " .. zoomLimitChanges .. "번 (지금 " .. fmt(p.CameraMinZoomDistance) .. " ~ " .. fmt(p.CameraMaxZoomDistance) .. ")")
+    local hits = {}
+    for part, n in pairs(hitCounts) do table.insert(hits, { part = part, n = n }) end
+    table.sort(hits, function(a, b) return a.n > b.n end)
+    table.insert(L, "  캐릭터와 카메라 사이(카메라 뒤 최대 줌 거리까지)에 걸린 물체 " .. #hits .. "개:")
+    for k = 1, math.min(#hits, 12) do
+        local h = hits[k]
+        local part = h.part
+        local info = "?"
+        pcall(function()
+            info = string.format("%s [%s] 투명도 %.2f, 충돌 %s, 고정 %s",
+                part:GetFullName(), part.ClassName, part.Transparency, tostring(part.CanCollide), tostring(part.Anchored))
+        end)
+        local pct = frames > 0 and math.floor(h.n / frames * 100 + 0.5) or 0
+        table.insert(L, "   - " .. pct .. "% 프레임: " .. info)
+    end
+    table.insert(L, "")
     table.insert(L, "[3] 추정 원인")
     local any = false
     if #suspects > 0 then
@@ -406,6 +471,14 @@ local function buildReport()
     if hrpN > 0 and hrpJitter / hrpN > 0.05 then
         any = true
         table.insert(L, "  • 캐릭터 몸 자체가 떨림 (카메라가 몸을 따라 흔들림: 물리 충돌, 넉백, 다른 기능끼리 충돌 등)")
+    end
+    if distFlips > frames * 0.2 and frames > 0 then
+        any = true
+        table.insert(L, "  • 카메라 거리가 계속 들락날락함 (기본 카메라가 벽 감지로 당겼다 놨다 반복 → 위 [2-1] 물체가 원인일 가능성)")
+    end
+    if zoomLimitChanges > frames * 0.2 and frames > 0 then
+        any = true
+        table.insert(L, "  • 게임이 줌 한도(최소/최대 거리)를 계속 바꿈")
     end
     if not any then
         table.insert(L, "  • 뚜렷한 원인을 못 찾음 (측정 중에 흔들렸는지 확인하고 다시 재 보세요)")
