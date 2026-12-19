@@ -42,7 +42,7 @@ local function stopPhysics()
     end
     for part, prop in pairs(originalProps) do
         if part and part.Parent then
-            part.CustomPhysicalProperties = prop
+            part.CustomPhysicalProperties = prop or nil
         end
     end
     table.clear(originalProps)
@@ -61,7 +61,8 @@ local function startPhysics()
     -- 캐릭터 모든 파츠의 질량(밀도)을 극대화하여 충돌 우위 확보
     for _, part in ipairs(currentHrp.Parent:GetDescendants()) do
         if part:IsA("BasePart") then
-            originalProps[part] = part.CustomPhysicalProperties
+            -- 원래 값이 없던(nil) 파츠도 기억해야 끌 때 되돌릴 수 있음 (nil은 테이블에 저장이 안 돼서 false로 표시)
+            originalProps[part] = part.CustomPhysicalProperties or false
             part.CustomPhysicalProperties = PhysicalProperties.new(100, 0.3, 0.5)
         end
     end

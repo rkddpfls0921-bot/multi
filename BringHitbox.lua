@@ -667,7 +667,10 @@ table.insert(conns, Players.PlayerRemoving:Connect(function(plr)
 	savedCFrames[plr] = nil
 	savedHrps[plr] = nil
 	clearOriginMarker(plr)
-	if featureOn then refreshListUI() end
+	-- 나가는 중인 사람은 아직 플레이어 목록에 남아 있으므로, 완전히 나간 뒤에 목록을 새로 그림
+	task.delay(0.1, function()
+		if featureOn then refreshListUI() end
+	end)
 end))
 
 env.MC_Hitbox_Cleanup = function()
