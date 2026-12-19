@@ -105,6 +105,25 @@ local subjects = {}
 local distMin, distMax, distFlips, distSum, distN, lastDist, lastDistDir = math.huge, -math.huge, 0, 0, 0, nil, 0
 local zoomLimitChanges = 0
 local hitCounts = {}   -- [파트] = 카메라 쪽으로 쏜 선에 걸린 횟수
+-- 기본 카메라 직후 기준: 카메라/바라보는 점/몸이 프레임마다 얼마나, 어느 방향으로 움직였는지
+local mv = {}
+local function newMv() return { sum = 0, n = 0, flips = 0, last = nil, lastD = nil } end
+local function addMv(m, pos)
+    if m.last then
+        local d = pos - m.last
+        m.sum += d.Magnitude
+        m.n += 1
+        if m.lastD and d.Magnitude > 0.01 and m.lastD.Magnitude > 0.01 and d:Dot(m.lastD) < 0 then
+            m.flips += 1 -- 직전 프레임과 반대 방향으로 움직임 (왔다 갔다)
+        end
+        m.lastD = d
+    end
+    m.last = pos
+end
+local hrpStage = {}    -- [단계] = 직전 단계 → 이 단계에서 몸 위치가 바뀐 통계
+local hrpSnap = {}
+local stateCount, floorCount = {}, {}
+local velSum, velN = 0, 0
 
 -- 흔들림 점수 (프레임 사이 변화가 들쭉날쭉한 정도)
 local lastFinal, lastRotVec, lastRelPos, lastRelVel
@@ -150,6 +169,13 @@ local function resetStats()
     distMin, distMax, distFlips, distSum, distN, lastDist, lastDistDir = math.huge, -math.huge, 0, 0, 0, nil, 0
     zoomLimitChanges = 0
     table.clear(hitCounts)
+    mv = { cam = newMv(), focus = newMv(), body = newMv() }
+    hrpStage = {}
+    for k = 1, #STAGES do hrpStage[k] = newStat() end
+    table.clear(hrpSnap)
+    table.clear(stateCount)
+    table.clear(floorCount)
+    velSum, velN = 0, 0
     lastFinal, lastRotVec, lastRelPos, lastRelVel = nil, nil, nil, nil
     rotJitter, posJitter, rotMove, jitterN = 0, 0, 0, 0
     lastHrpPos, lastHrpVel, hrpJitter, hrpN = nil, nil, 0, 0
@@ -176,6 +202,18 @@ for i, st in ipairs(STAGES) do
             addDiff(trans[i], prev.cf, cf)
         end
         snap[i] = { frame = frameNo, cf = cf }
+        local root = hrp()
+        if root then
+            local hcf = root.CFrame
+            local hp = hrpSnap[i - 1]
+            if i > 1 and hp and hp.frame == frameNo then addDiff(hrpStage[i], hp.cf, hcf) end
+            hrpSnap[i] = { frame = frameNo, cf = hcf }
+        end
+        if STAGES[i].pri == CAMERA + 1 then
+            addMv(mv.cam, cf.Position)
+            addMv(mv.focus, c.Focus.Position)
+            if root then addMv(mv.body, root.Position) end
+        end
         if STAGES[i].pri == CAMERA + 1 then
             local d = (cf.Position - c.Focus.Position).Magnitude
             distMin, distMax = math.min(distMin, d), math.max(distMax, d)
@@ -232,6 +270,22 @@ table.insert(conns, RunService.Heartbeat:Connect(function()
     end
 
     local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    if hum then
+        local stName = hum:GetState().Name
+        stateCount[stName] = (stateCount[stName] or 0) + 1
+    end
+    if root then
+        velSum += root.AssemblyLinearVelocity.Magnitude
+        velN += 1
+        pcall(function()
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { p.Character }
+            local hit = workspace:Raycast(root.Position, Vector3.new(0, -8, 0), params)
+            local key = hit and string.format("%s (움직임 %.2f)", hit.Instance:GetFullName(), hit.Instance.AssemblyLinearVelocity.Magnitude) or "발밑에 없음"
+            floorCount[key] = (floorCount[key] or 0) + 1
+        end)
+    end
     if hum and hum.CameraOffset.Magnitude > 0.001 then
         camOffsetMax = math.max(camOffsetMax, hum.CameraOffset.Magnitude)
     end
@@ -450,6 +504,34 @@ local function buildReport()
         table.insert(L, "   - " .. pct .. "% 프레임: " .. info)
     end
     table.insert(L, "")
+    table.insert(L, "[2-2] 프레임마다 움직인 거리 (기본 카메라 직후 기준, 평균 / 왔다갔다 비율)")
+    local function mvLine(name, m)
+        local avg = m.n > 0 and m.sum / m.n or 0
+        local fp = m.n > 1 and math.floor(m.flips / (m.n - 1) * 100 + 0.5) or 0
+        table.insert(L, string.format("  %s: %s / %d%%", name, fmt(avg), fp))
+        return avg, fp
+    end
+    local camAvg, camFlip = mvLine("카메라", mv.cam)
+    local focusAvg = mvLine("바라보는 점(Focus)", mv.focus)
+    local bodyAvg, bodyFlip = mvLine("몸(화면 그릴 때)", mv.body)
+    table.insert(L, "  몸 속도(물리 계산 뒤): 평균 " .. fmt(velN > 0 and velSum / velN or 0) .. " 스터드/초")
+    table.insert(L, "  화면 그리는 중 몸 위치가 바뀐 순서:")
+    for k = 2, #STAGES do
+        local st = hrpStage[k]
+        if st.n > 0 then
+            table.insert(L, string.format("    %s → %s: %d%% / 평균 %s", STAGES[k - 1].name, STAGES[k].name,
+                math.floor(st.n / math.max(frames, 1) * 100 + 0.5), fmt(st.pos / st.n)))
+        end
+    end
+    local sl = {}
+    for k, n in pairs(stateCount) do table.insert(sl, k .. " " .. n) end
+    table.insert(L, "  캐릭터 상태: " .. (#sl > 0 and table.concat(sl, ", ") or "-"))
+    local fl = {}
+    for k, n in pairs(floorCount) do table.insert(fl, { k = k, n = n }) end
+    table.sort(fl, function(a, b) return a.n > b.n end)
+    table.insert(L, "  발밑:")
+    for k = 1, math.min(#fl, 4) do table.insert(L, "    - " .. fl[k].k .. " ×" .. fl[k].n) end
+    table.insert(L, "")
     table.insert(L, "[3] 추정 원인")
     local any = false
     if #suspects > 0 then
@@ -471,6 +553,16 @@ local function buildReport()
     if hrpN > 0 and hrpJitter / hrpN > 0.05 then
         any = true
         table.insert(L, "  • 캐릭터 몸 자체가 떨림 (카메라가 몸을 따라 흔들림: 물리 충돌, 넉백, 다른 기능끼리 충돌 등)")
+    end
+    if camAvg > 0.05 and camFlip >= 30 then
+        any = true
+        if bodyAvg > 0.05 and bodyFlip >= 30 then
+            table.insert(L, "  • 카메라가 왔다갔다 흔들림 ← 화면 그릴 때 몸이 왔다갔다함 (몸을 흔드는 코드나 흔들리는 바닥)")
+        elseif focusAvg > 0.05 then
+            table.insert(L, "  • 카메라가 왔다갔다 흔들림 ← 카메라가 바라보는 점이 흔들림 (몸은 그대로)")
+        else
+            table.insert(L, "  • 카메라 위치만 왔다갔다 흔들림")
+        end
     end
     if distFlips > frames * 0.2 and frames > 0 then
         any = true
