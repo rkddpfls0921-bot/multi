@@ -25,6 +25,7 @@ btn.Font = Enum.Font.SourceSansBold
 btn.TextSize = 13
 
 local HIDE_OVERLAYS = true -- 화면 전체를 덮는 UI 필터 숨기기
+local NO_SHAKE = true      -- 지진 같은 카메라 흔들림 없애기
 
 local black = Color3.fromRGB(0, 0, 0)
 local filterOn = false
@@ -118,7 +119,49 @@ local function restoreOverlays()
     table.clear(savedGui)
 end
 
+-- 카메라 흔들림 제거
+-- 흔들림 효과는 보통 카메라 방향만 살짝살짝 비틀고, 카메라가 바라보는 중심점(Focus)은 그대로 둠
+-- → 매 프레임 마지막에 카메라가 다시 중심점을 똑바로 보게 돌려 놓으면 흔들림이 사라짐
+local SHAKE_BIND = "MC_NoShake"
+
+local function fixShake()
+    if not filterOn or not NO_SHAKE then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    -- 게임이 직접 움직이는 카메라(컷신 등)는 건드리지 않음
+    local ct = cam.CameraType
+    if ct ~= Enum.CameraType.Custom and ct ~= Enum.CameraType.Follow then return end
+    pcall(function()
+        -- 캐릭터 카메라 위치를 흔드는 방식(CameraOffset)도 막음
+        local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+        if hum and hum.CameraOffset ~= Vector3.zero then hum.CameraOffset = Vector3.zero end
+
+        local cf = cam.CFrame
+        local focus = cam.Focus.Position
+        if (focus - cf.Position).Magnitude >= 1 then
+            cam.CFrame = CFrame.lookAt(cf.Position, focus)
+        else
+            -- 1인칭(중심점과 너무 가까움): 옆으로 기울어진 것만 바로잡음
+            local look = cf.LookVector
+            if math.abs(look.Y) < 0.99 then
+                cam.CFrame = CFrame.lookAt(cf.Position, cf.Position + look)
+            end
+        end
+    end)
+end
+
+local function bindShake()
+    pcall(function() rs:UnbindFromRenderStep(SHAKE_BIND) end)
+    -- 게임의 흔들림 코드보다 늦게 실행되도록 가장 마지막 순서로 등록
+    rs:BindToRenderStep(SHAKE_BIND, Enum.RenderPriority.Last.Value + 100, fixShake)
+end
+
+local function unbindShake()
+    pcall(function() rs:UnbindFromRenderStep(SHAKE_BIND) end)
+end
+
 local function restore()
+    unbindShake()
     for _, c in ipairs(fxConns) do c:Disconnect() end
     table.clear(fxConns)
     if savedLight then
@@ -155,6 +198,7 @@ table.insert(conns, btn.Activated:Connect(function()
             fogEnd = lighting.FogEnd,
         }
         applyLighting()
+        bindShake()
         scanFx()
         scanOverlays()
         -- 새로 생기는 효과도 즉시 끄기
@@ -169,6 +213,7 @@ local acc = 0
 table.insert(conns, rs.RenderStepped:Connect(function(dt)
     if not filterOn then return end
     applyLighting()
+    fixShake()
     acc += dt
     if acc >= 0.5 then
         acc = 0
