@@ -177,6 +177,12 @@ local function clearOriginMarker(plr)
 end
 
 -- 메인 GUI
+-- 로더가 UI 크기를 줄이면(UIScale) 목록 길이도 같이 줄어들어 아래가 잘림 → 배율로 나눠서 원래 길이로 맞춤
+local function uiScaleOf(g)
+    local sc = g and g:FindFirstChildOfClass("UIScale")
+    return (sc and sc.Scale > 0) and sc.Scale or 1
+end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "MultiControl_BringHitbox"
 gui.ResetOnSpawn = false
@@ -268,7 +274,7 @@ stList.SortOrder = Enum.SortOrder.LayoutOrder
 stList.Padding = UDim.new(0, 4)
 
 table.insert(conns, stList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-	stScroll.CanvasSize = UDim2.new(0, 0, 0, stList.AbsoluteContentSize.Y + 10)
+	stScroll.CanvasSize = UDim2.new(0, 0, 0, stList.AbsoluteContentSize.Y / uiScaleOf(gui) + 10)
 end))
 
 -- 창 드래그 이동 기능 (최상단 바를 잡고 이동)

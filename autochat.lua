@@ -20,6 +20,12 @@ local BTN_BOTTOM = 490
 local PANEL_BOTTOM = 366                     -- 채팅 창 아래쪽 (연속배트 속도 슬라이더보다 위)
 local PANEL_HEIGHT = 170
 
+-- 로더가 UI 크기를 줄이면(UIScale) 목록 길이도 같이 줄어들어 아래가 잘림 → 배율로 나눠서 원래 길이로 맞춤
+local function uiScaleOf(g)
+    local sc = g and g:FindFirstChildOfClass("UIScale")
+    return (sc and sc.Scale > 0) and sc.Scale or 1
+end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "MultiControl_AutoChat"
 gui.ResetOnSpawn = false
@@ -81,7 +87,7 @@ layout.SortOrder = Enum.SortOrder.LayoutOrder
 layout.Padding = UDim.new(0, 3)
 
 table.insert(conns, layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
+    list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y / uiScaleOf(gui) + 6)
 end))
 
 local status = Instance.new("TextLabel", panel)

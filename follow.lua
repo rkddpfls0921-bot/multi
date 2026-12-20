@@ -10,6 +10,12 @@ if env.MC_Follow_Cleanup then pcall(env.MC_Follow_Cleanup) end
 local parent = (gethui and gethui()) or p:WaitForChild("PlayerGui")
 local conns = {}
 
+-- 로더가 UI 크기를 줄이면(UIScale) 목록 길이도 같이 줄어들어 아래가 잘림 → 배율로 나눠서 원래 길이로 맞춤
+local function uiScaleOf(g)
+    local sc = g and g:FindFirstChildOfClass("UIScale")
+    return (sc and sc.Scale > 0) and sc.Scale or 1
+end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "MultiControl_Follow"
 gui.ResetOnSpawn = false
@@ -145,7 +151,7 @@ uiList.SortOrder = Enum.SortOrder.LayoutOrder
 uiList.Padding = UDim.new(0, 4)
 
 table.insert(conns, uiList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    scroll.CanvasSize = UDim2.new(0, 0, 0, uiList.AbsoluteContentSize.Y + 10)
+    scroll.CanvasSize = UDim2.new(0, 0, 0, uiList.AbsoluteContentSize.Y / uiScaleOf(gui) + 10)
 end))
 
 local followOn = false
