@@ -25,10 +25,10 @@ gui.Name = "MultiControl_AntiKnock"
 gui.ResetOnSpawn = false
 gui.Parent = parent
 
--- 위치: 오른쪽 줄 맨 아래, 리스폰고정 왼쪽 칸
+-- 위치: 오른쪽 줄 맨 아래, 리스폰고정 바로 밑 칸
 local btn = Instance.new("TextButton", gui)
 btn.Size = UDim2.new(0, 140, 0, 40)
-btn.Position = UDim2.new(1, -310, 0, 520)
+btn.Position = UDim2.new(1, -160, 0, 570)
 btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 btn.Font = Enum.Font.SourceSansBold
