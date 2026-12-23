@@ -23,6 +23,65 @@ local selectedTarget = nil    -- 단일 고정 타겟 (nil이면 우선순위/�
 local activeTab = "Target"   -- "Target" | "Priority" | "Whitelist"
 local featureOn = false
 
+-- 제외(화이트리스트) / 우선 대상 목록 저장
+--  * 실행기가 파일 저장을 지원하면 파일에 저장 → 다음에 접속해도 그대로 남음
+--  * 지원하지 않으면 이번 실행 동안만 유지
+--  * 이름은 바뀔 수 있어서 UserId로 기억함
+local HttpService = game:GetService("HttpService")
+local LIST_FILE = "MultiControl_HitboxLists.json"
+local savedLists = { whitelist = {}, priority = {} } -- [UserId 문자열] = 마지막으로 본 이름
+
+do
+	local loaded
+	if readfile and isfile then
+		pcall(function()
+			if isfile(LIST_FILE) then loaded = HttpService:JSONDecode(readfile(LIST_FILE)) end
+		end)
+	end
+	loaded = loaded or env.MC_HitboxLists
+	if type(loaded) == "table" then
+		for _, key in ipairs({ "whitelist", "priority" }) do
+			if type(loaded[key]) == "table" then
+				for id, name in pairs(loaded[key]) do
+					if tonumber(id) then savedLists[key][tostring(id)] = tostring(name) end
+				end
+			end
+		end
+	end
+end
+
+local function saveLists()
+	env.MC_HitboxLists = savedLists
+	if writefile then
+		pcall(function() writefile(LIST_FILE, HttpService:JSONEncode(savedLists)) end)
+	end
+end
+
+-- 지금 목록 상태를 저장 목록에 반영
+local function syncSaved(plr)
+	if not plr then return end
+	local id = tostring(plr.UserId)
+	savedLists.whitelist[id] = whitelist[plr] and plr.Name or nil
+	savedLists.priority[id] = priorityList[plr] and plr.Name or nil
+	saveLists()
+end
+
+-- 저장해 둔 사람이 서버에 있으면 목록에 다시 넣음
+local function applySaved(plr)
+	local id = tostring(plr.UserId)
+	if savedLists.whitelist[id] then
+		whitelist[plr] = true
+		savedLists.whitelist[id] = plr.Name -- 이름이 바뀌었으면 새 이름으로
+	elseif savedLists.priority[id] then
+		priorityList[plr] = true
+		savedLists.priority[id] = plr.Name
+	end
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	if plr ~= p then applySaved(plr) end
+end
+
 -- 자동 공격: "slap"이 이름에 들어간 도구만, 쿨타임이 돌 때마다 한 번씩만 공격
 -- 쿨타임은 도구 안 Config 폴더의 값에서 읽음 (슬랩마다 다름): 도구.Config.<COOLDOWN_NAME>
 local COOLDOWN_NAME = "Cooldown"     -- 일반 공격 쿨타임이 AbilityCooldown 쪽이면 이 값을 "AbilityCooldown"으로 바꾸세요
@@ -430,6 +489,7 @@ local function refreshListUI()
 					pBtn.Activated:Connect(function()
 						whitelist[otherPlayer] = nil
 						selectedTarget = otherPlayer
+						syncSaved(otherPlayer)
 						refreshListUI()
 					end)
 
@@ -455,6 +515,7 @@ local function refreshListUI()
 							priorityList[otherPlayer] = true
 							whitelist[otherPlayer] = nil
 						end
+						syncSaved(otherPlayer)
 						refreshListUI()
 					end)
 
@@ -480,10 +541,38 @@ local function refreshListUI()
 							end
 							restoreSingleTarget(otherPlayer)
 						end
+						syncSaved(otherPlayer)
 						refreshListUI()
 					end)
 				end
 
+				index = index + 1
+			end
+		end
+	end
+
+	-- 저장돼 있지만 지금 서버에 없는 사람 (누르면 저장 목록에서 뺌)
+	if activeTab == "Whitelist" or activeTab == "Priority" then
+		local key = activeTab == "Whitelist" and "whitelist" or "priority"
+		local online = {}
+		for _, pl in ipairs(Players:GetPlayers()) do online[tostring(pl.UserId)] = true end
+		for id, name in pairs(savedLists[key]) do
+			if not online[id] and (searchText == "" or string.find(string.lower(name), searchText, 1, true)) then
+				local oBtn = Instance.new("TextButton", stScroll)
+				oBtn.Size = UDim2.new(1, 0, 0, 32)
+				oBtn.BorderSizePixel = 0
+				oBtn.TextSize = 12
+				oBtn.Font = Enum.Font.SourceSans
+				oBtn.LayoutOrder = 10000 + index
+				oBtn.ZIndex = 7
+				oBtn.Text = "💤 [저장됨 · 접속 안 함] " .. name .. "  (누르면 빼기)"
+				oBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+				oBtn.TextColor3 = Color3.fromRGB(170, 170, 200)
+				oBtn.Activated:Connect(function()
+					savedLists[key][id] = nil
+					saveLists()
+					refreshListUI()
+				end)
 				index = index + 1
 			end
 		end
@@ -661,7 +750,8 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 	end
 end))
 
-table.insert(conns, Players.PlayerAdded:Connect(function()
+table.insert(conns, Players.PlayerAdded:Connect(function(plr)
+	applySaved(plr)
 	if featureOn then refreshListUI() end
 end))
 
