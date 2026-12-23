@@ -82,32 +82,18 @@ for _, plr in ipairs(Players:GetPlayers()) do
 	if plr ~= p then applySaved(plr) end
 end
 
--- 자동 공격: "slap"이 이름에 들어간 도구만, 쿨타임이 돌 때마다 한 번씩만 공격
--- 쿨타임은 도구 안 Config 폴더의 값에서 읽음 (슬랩마다 다름): 도구.Config.<COOLDOWN_NAME>
-local COOLDOWN_NAME = "Cooldown"     -- 일반 공격 쿨타임이 AbilityCooldown 쪽이면 이 값을 "AbilityCooldown"으로 바꾸세요
-local COOLDOWN_SCALE = 1             -- 값이 초 단위가 아니면 환산 (예: 10분의 1초 단위면 0.1)
-local COOLDOWN_MARGIN = 0.05         -- 쿨타임이 끝난 직후 한 박자 여유(초)
-local DEFAULT_COOLDOWN = 3           -- Config 값을 못 읽을 때 쓸 쿨타임(초)
+-- 자동 공격: "slap"이 이름에 들어간 도구를 들고 있으면 계속 클릭하듯 연타 (쿨타임 계산 없음)
+local CLICK_RATE = 20               -- 1초에 몇 번 클릭할지
 
 -- 대상을 내 앞 몇 스터드에 고정할지
 local PULL_DISTANCE = 2
 
-local lastHit = setmetatable({}, {__mode = "k"})  -- [Tool] = 마지막 공격 시각
+local lastClick = 0  -- 마지막으로 클릭한 시각
 
 local function isSlapTool(t)
 	return t and t:IsA("Tool") and string.find(string.lower(t.Name), "slap", 1, true) ~= nil
 end
 
-local function getCooldown(tool)
-	local cfg = tool:FindFirstChild("Config")
-	local v = cfg and cfg:FindFirstChild(COOLDOWN_NAME)
-	local n = v and tonumber(v.Value)
-	if not n then
-		n = tonumber(tool:GetAttribute(COOLDOWN_NAME))
-	end
-	if n then return n * COOLDOWN_SCALE end
-	return DEFAULT_COOLDOWN
-end
 
 -- ===== 안전구역 판정 (이 게임 구조 기준) =====
 -- 안전구역 = Workspace.SAFEZONES 폴더 안의 파트들 + "SAFE ZONE" 모델 안의 SafeZone 파트들
@@ -736,13 +722,12 @@ table.insert(conns, rs.RenderStepped:Connect(function()
 			targetHrp.AssemblyAngularVelocity = Vector3.zero
 			targetHrp.CFrame = myHrp.CFrame * CFrame.new(0, 0, -PULL_DISTANCE)
 
-			-- 손에 든 도구 이름에 "slap"이 포함될 때, 그 도구의 쿨타임이 돌 때마다 한 번만 공격
+			-- 손에 든 도구 이름에 "slap"이 포함되면 계속 클릭 (CLICK_RATE번/초)
 			local tool = myChar:FindFirstChildOfClass("Tool")
 			if isSlapTool(tool) then
 				local now = os.clock()
-				local last = lastHit[tool]
-				if not last or now - last >= getCooldown(tool) + COOLDOWN_MARGIN then
-					lastHit[tool] = now
+				if now - lastClick >= 1 / CLICK_RATE then
+					lastClick = now
 					tool:Activate()
 				end
 			end
