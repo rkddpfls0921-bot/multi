@@ -16,16 +16,16 @@ gui.ResetOnSpawn = false
 gui.DisplayOrder = 50 -- 다른 버튼들보다 위에
 gui.Parent = container
 
--- 위치: 화면 위쪽 가운데
+-- 위치: 화면 맨 위 가운데, 작은 네모 (- = 숨기기, + = 다시 보이기)
 local btn = Instance.new("TextButton", gui)
-btn.Size = UDim2.new(0, 90, 0, 28)
-btn.Position = UDim2.new(0.5, -45, 0, 4)
+btn.Size = UDim2.new(0, 28, 0, 28)
+btn.Position = UDim2.new(0.5, -14, 0, 2)
 btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 btn.BackgroundTransparency = 0.25
 btn.BorderSizePixel = 0
 btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 btn.Font = Enum.Font.SourceSansBold
-btn.TextSize = 13
+btn.TextSize = 22
 
 local hidden = env.MC_UIHidden == true -- 로더를 다시 실행해도 숨김 상태 유지
 local hiddenSet = {}                    -- 이 스크립트가 숨긴 화면들 (다시 보이게 할 때 이것만 켬)
@@ -45,7 +45,7 @@ local roots = { container }
 local pg = p:FindFirstChildOfClass("PlayerGui")
 if pg and pg ~= container then table.insert(roots, pg) end
 
-local LABEL_HIDE, LABEL_SHOW = "🙈 숨기기", "👁 보이기"
+local LABEL_HIDE, LABEL_SHOW = "-", "+"
 
 local function apply()
     env.MC_UIHidden = hidden
