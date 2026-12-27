@@ -40,6 +40,7 @@ local files = {
     "antiafk.lua",     -- 잠수방지
     "respawn.lua",     -- 리스폰고정
     "antiknock.lua",   -- 넉백방지
+    "hideui.lua",      -- 버튼 숨기기 (기능은 그대로 켜 둔 채 버튼만 숨김)
 }
 
 for _, name in ipairs(files) do
